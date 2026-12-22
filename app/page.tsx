@@ -19,7 +19,7 @@ export default function Home() {
   const [role, setRole] = useState("member");
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [pending, setPending] = useState<Profile[]>([]);
+  const [members, setMembers] = useState<Profile[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -44,10 +44,11 @@ export default function Home() {
         if (error) setNotice("We couldn't load the job listings: " + error.message);
         else setJobs((data || []) as Job[]);
         if (profile.role === "admin") {
-          const { data: members } = await supabase.from("profiles")
+          const { data: allMembers, error: membersError } = await supabase.from("profiles")
             .select("id,email,full_name,role,approval_status,created_at")
-            .eq("approval_status", "pending").order("created_at", { ascending: true });
-          if (active) setPending((members || []) as Profile[]);
+            .order("created_at", { ascending: false });
+          if (active && !membersError) setMembers((allMembers || []) as Profile[]);
+          if (active && membersError) setNotice("Couldn't load members: " + membersError.message);
         }
       }
       setLoading(false);
@@ -62,12 +63,12 @@ export default function Home() {
     return jobs.filter(j => [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q));
   }, [jobs, query]);
 
-  async function updateMember(id: string, approval_status: "approved" | "rejected") {
+  async function updateMember(id: string, approval_status: "approved" | "rejected" | "suspended") {
     setNotice("");
     const { error } = await supabase.from("profiles").update({approval_status}).eq("id", id);
     if (error) { setNotice("Update failed: " + error.message); return; }
-    setPending(current => current.filter(member => member.id !== id));
-    setNotice("Membership status updated.");
+    setMembers(current => current.map(member => member.id === id ? {...member, approval_status} : member));
+    setNotice("Member status updated successfully.");
   }
 
   async function signOut() {
@@ -87,7 +88,25 @@ export default function Home() {
     <section style={{maxWidth:1050,margin:"38px auto",padding:"0 22px"}}>
       <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
       <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
-      {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}><h2 style={{marginTop:0}}>Pending membership requests ({pending.length})</h2>{pending.length === 0 ? <p style={muted}>No pending registrations.</p> : pending.map(member => <div key={member.id} style={memberRow}><div><strong>{member.full_name || "Name not provided"}</strong><div style={muted}>{member.email}</div></div><div style={{display:"flex",gap:8}}><button style={button} onClick={()=>updateMember(member.id,"approved")}>Approve</button><button style={buttonSecondary} onClick={()=>updateMember(member.id,"rejected")}>Reject</button></div></div>)}</section>}
+      {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
+        <p style={eyebrow}>ADMINISTRATION</p><h2 style={{marginTop:0}}>Member management</h2>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{members.length}</strong><span style={muted}>Total members</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="pending").length}</strong><span style={muted}>Pending</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="approved").length}</strong><span style={muted}>Approved</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="suspended").length}</strong><span style={muted}>Suspended</span></div>
+        </div>
+        <h3 style={{marginTop:26}}>All registered members</h3>
+        {members.length === 0 ? <p style={muted}>No member accounts found.</p> : members.map(member => <div key={member.id} style={memberRow}>
+          <div style={{minWidth:210,flex:1}}><strong>{member.full_name || "Name not provided"}</strong><div style={muted}>{member.email}</div><span style={statusPill}>{member.approval_status.toUpperCase()}</span></div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            {member.approval_status !== "approved" && <button style={button} onClick={()=>updateMember(member.id,"approved")}>Approve</button>}
+            {member.approval_status !== "rejected" && member.approval_status !== "suspended" && <button style={buttonSecondary} onClick={()=>updateMember(member.id,"rejected")}>Reject</button>}
+            {member.approval_status === "approved" && member.role !== "admin" && <button style={buttonDanger} onClick={()=>updateMember(member.id,"suspended")}>Suspend</button>}
+            {member.approval_status === "suspended" && <button style={button} onClick={()=>updateMember(member.id,"approved")}>Restore access</button>}
+          </div>
+        </div>)}
+      </section>}
       {notice && <p role="status" style={muted}>{notice}</p>}
       <div style={{...panel,maxWidth:"none",margin:"24px 0 16px"}}><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search title, company, location or keyword..." style={search}/><p style={muted}>{filtered.length.toLocaleString()} available listings · {jobs.length.toLocaleString()} total</p></div>
       {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><p style={eyebrow}>{job.company_name}</p><h2 style={{fontSize:19,margin:"5px 0 9px"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
@@ -103,6 +122,11 @@ const muted: React.CSSProperties = {fontSize:13,color:"#7c879b",lineHeight:1.6};
 const button: React.CSSProperties = {background:"#315ede",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
 const buttonSecondary: React.CSSProperties = {background:"#fff",color:"#315ede",border:"1px solid #d9e1f1",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
 const memberRow: React.CSSProperties = {display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"14px 0",borderTop:"1px solid #edf0f5",flexWrap:"wrap"};
+const statsGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12,marginTop:18};
+const statCard: React.CSSProperties = {background:"#f5f7fc",borderRadius:10,padding:16,display:"flex",flexDirection:"column",gap:5};
+const statNumber: React.CSSProperties = {fontSize:27,color:"#14213d"};
+const statusPill: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:700,letterSpacing:1,color:"#315ede",background:"#edf2ff",padding:"4px 7px",borderRadius:5,marginTop:7};
+const buttonDanger: React.CSSProperties = {background:"#fff5f5",color:"#c0392b",border:"1px solid #f1cccc",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
 const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #dfe5ef",borderRadius:9,fontSize:14};
 const jobCard: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:13,padding:22,marginBottom:12};
 const applyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"11px 15px",borderRadius:8,fontSize:12,fontWeight:700,height:"fit-content"};
