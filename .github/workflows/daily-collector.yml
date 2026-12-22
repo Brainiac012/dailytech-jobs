@@ -21,6 +21,9 @@ jobs:
           python-version: "3.12"
 
       - name: Collect public employer listings
+        env:
+          GOOGLE_APPS_SCRIPT_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_URL }}
+          DAILYTECH_SECRET: ${{ secrets.DAILYTECH_SECRET }}
         run: python scripts/collect_jobs.py
 
       - name: Commit updated feed
