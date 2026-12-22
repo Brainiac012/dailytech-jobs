@@ -1,0 +1,137 @@
+import json
+import os
+import re
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "public" / "jobs.json"
+TIMEOUT = 25
+
+# Public ATS board endpoints. Add more employer board slugs as they are verified.
+GREENHOUSE_BOARDS = [
+    "stripe", "airbnb", "cloudflare", "datadog", "figma", "mongodb",
+    "coinbase", "duolingo", "reddit", "roblox", "asana", "dropbox",
+    "hubspot", "plaid", "ramp", "brex", "webflow", "twilio"
+]
+LEVER_BOARDS = [
+    "netlify", "sourcegraph", "1password", "affirm", "retool",
+    "postman", "verkada", "flexport", "calendly"
+]
+
+US_MARKERS = [
+    "united states", "u.s.", "usa", "remote - us", "remote, us",
+    "new york", "san francisco", "seattle", "austin", "boston",
+    "chicago", "denver", "los angeles", "atlanta", "miami",
+    "washington, dc", "brooklyn", "portland", "san diego",
+    "mountain view", "palo alto", " Menlo Park".strip()
+]
+US_STATES = re.compile(r"\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b", re.I)
+SOFTWARE_TERMS = re.compile(r"software|frontend|front-end|backend|back-end|full.?stack|developer|platform engineer|mobile engineer|ios engineer|android engineer|site reliability|sre|devops engineer", re.I)
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "DailyTechJobs/1.0 contact: public job feed collector"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+def is_us_location(location):
+    value = (location or "").lower()
+    if US_STATES.search(location or ""):
+        return True
+    return any(marker in value for marker in US_MARKERS)
+
+def classify_mode(location, workplace=None):
+    value = f"{location or ''} {workplace or ''}".lower()
+    if "hybrid" in value:
+        return "Hybrid"
+    if "remote" in value:
+        return "Remote"
+    if "on-site" in value or "onsite" in value or "office" in value:
+        return "On-site"
+    return "Unknown"
+
+def greenhouse_jobs(board):
+    url = f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true"
+    try:
+        payload = get_json(url)
+    except Exception as exc:
+        print(f"Greenhouse {board}: {exc}")
+        return []
+    results = []
+    for item in payload.get("jobs", []):
+        title = item.get("title", "")
+        location = (item.get("location") or {}).get("name", "")
+        if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+            continue
+        content = re.sub(r"<[^>]+>", " ", item.get("content", "") or "")
+        content = re.sub(r"\s+", " ", content).strip()
+        results.append({
+            "company_name": board.replace("-", " ").title(),
+            "job_title": title,
+            "location_country": f"{location}, United States",
+            "work_mode": classify_mode(location),
+            "application_url": item.get("absolute_url", ""),
+            "job_description": content[:1200] or "See the employer application page for the full job description.",
+            "source_name": "Greenhouse",
+            "posted_at": item.get("updated_at"),
+            "experience_level": "Not specified",
+            "sponsorship_status": "Not disclosed — check employer listing",
+            "work_authorization": "Not verified — check employer listing"
+        })
+    return results
+
+def lever_jobs(board):
+    url = f"https://api.lever.co/v0/postings/{board}?mode=json"
+    try:
+        payload = get_json(url)
+    except Exception as exc:
+        print(f"Lever {board}: {exc}")
+        return []
+    results = []
+    for item in payload if isinstance(payload, list) else []:
+        title = item.get("text", "")
+        categories = item.get("categories") or {}
+        location = categories.get("location", "")
+        workplace = item.get("workplaceType", "")
+        if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+            continue
+        description = item.get("descriptionPlain", "") or item.get("openingPlain", "")
+        results.append({
+            "company_name": board.replace("-", " ").title(),
+            "job_title": title,
+            "location_country": f"{location}, United States",
+            "work_mode": classify_mode(location, workplace),
+            "application_url": item.get("hostedUrl", ""),
+            "job_description": re.sub(r"\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
+            "source_name": "Lever",
+            "posted_at": datetime.fromtimestamp(item.get("createdAt", 0) / 1000, timezone.utc).isoformat() if item.get("createdAt") else None,
+            "experience_level": "Not specified",
+            "sponsorship_status": "Not disclosed — check employer listing",
+            "work_authorization": "Not verified — check employer listing"
+        })
+    return results
+
+def main():
+    collected = []
+    for board in GREENHOUSE_BOARDS:
+        collected.extend(greenhouse_jobs(board))
+    for board in LEVER_BOARDS:
+        collected.extend(lever_jobs(board))
+
+    unique = {}
+    for job in collected:
+        url = job.get("application_url")
+        if url:
+            unique[url] = job
+
+    jobs = sorted(unique.values(), key=lambda x: x.get("posted_at") or "", reverse=True)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    data = {"updated_at": datetime.now(timezone.utc).isoformat(), "jobs": jobs}
+    OUTPUT.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"Collected {len(jobs)} US software job listings.")
+    if not jobs:
+        print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
+
+if __name__ == "__main__":
+    main()
