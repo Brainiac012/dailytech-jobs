@@ -136,6 +136,39 @@ def sync_google_sheet(jobs):
         print(f"Google Sheets sync failed: {exc}")
         raise
 
+
+def sync_supabase(jobs):
+    project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
+    endpoint = f"{project_url}/rest/v1/jobs?on_conflict=application_url"
+    headers = {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates"
+    }
+    rows = []
+    for job in jobs:
+        row = {key: job.get(key) for key in (
+            "application_url", "company_name", "job_title", "location_country",
+            "work_mode", "job_description", "source_name", "posted_at",
+            "experience_level", "sponsorship_status", "work_authorization"
+        )}
+        row["updated_at"] = datetime.now(timezone.utc).isoformat()
+        rows.append(row)
+    for start in range(0, len(rows), 500):
+        body = json.dumps(rows[start:start + 500]).encode("utf-8")
+        request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                print(f"Supabase jobs sync: HTTP {response.status}; rows {start + 1}-{min(start + 500, len(rows))}")
+        except Exception as exc:
+            print(f"Supabase jobs sync failed: {exc}")
+            raise
+
+
 def main():
     collected = []
     for board in GREENHOUSE_BOARDS:
