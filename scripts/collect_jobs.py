@@ -183,11 +183,9 @@ def main():
             unique[url] = job
 
     jobs = sorted(unique.values(), key=lambda x: x.get("posted_at") or "", reverse=True)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    data = {"updated_at": datetime.now(timezone.utc).isoformat(), "jobs": jobs}
-    OUTPUT.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Collected {len(jobs)} US software job listings.")
     sync_google_sheet(jobs)
+    sync_supabase(jobs)
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
