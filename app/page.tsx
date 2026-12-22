@@ -31,8 +31,9 @@ export default function Home() {
       if (!session) { router.replace("/login"); return; }
       if (!active) return;
       setEmail(session.user.email || "");
-      const { data: profile, error: profileError } = await supabase
+      const { data: profileData, error: profileError } = await supabase
         .from("profiles").select("role,approval_status").eq("id", session.user.id).single();
+      const profile = profileData as { role: string; approval_status: string } | null;
       if (profileError || !profile) { setStatus("profile-error"); setLoading(false); return; }
       if (!active) return;
       setRole(profile.role);
