@@ -21,6 +21,12 @@ export default function Home() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [members, setMembers] = useState<Profile[]>([]);
   const [query, setQuery] = useState("");
+  const [companyFilter, setCompanyFilter] = useState("");
+  const [workModeFilter, setWorkModeFilter] = useState("");
+  const [experienceFilter, setExperienceFilter] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
+  const [sponsorshipFilter, setSponsorshipFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
 
@@ -57,11 +63,40 @@ export default function Home() {
     return () => { active = false; };
   }, [router]);
 
+  const categories = ["Frontend", "Backend", "Full Stack", "Mobile", "DevOps / Cloud", "Data / AI", "QA / Testing", "Security", "Design", "Other"];
+  function getCategory(job: Job) {
+    const title = job.job_title.toLowerCase();
+    if (/frontend|front-end|react|angular|vue|web ui/.test(title)) return "Frontend";
+    if (/backend|back-end|api|server/.test(title)) return "Backend";
+    if (/full.?stack/.test(title)) return "Full Stack";
+    if (/mobile|ios|android|flutter|react native/.test(title)) return "Mobile";
+    if (/devops|cloud|platform|site reliability|sre|infrastructure/.test(title)) return "DevOps / Cloud";
+    if (/data|machine learning|artificial intelligence|ml engineer/.test(title)) return "Data / AI";
+    if (/qa|quality assurance|test engineer|testing|automation engineer/.test(title)) return "QA / Testing";
+    if (/security|cybersecurity/.test(title)) return "Security";
+    if (/ux|ui designer|product designer/.test(title)) return "Design";
+    return "Other";
+  }
+  const filterOptions = useMemo(() => ({
+    companies: [...new Set(jobs.map(j => j.company_name).filter(Boolean))].sort(),
+    locations: [...new Set(jobs.map(j => j.location_country || "").filter(Boolean))].sort(),
+    workModes: [...new Set(jobs.map(j => j.work_mode || "").filter(Boolean))].sort(),
+    experience: [...new Set(jobs.map(j => j.experience_level || "").filter(Boolean))].sort(),
+    sponsorship: [...new Set(jobs.map(j => j.sponsorship_status || "").filter(Boolean))].sort(),
+  }), [jobs]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return jobs;
-    return jobs.filter(j => [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q));
-  }, [jobs, query]);
+    return jobs.filter(j => {
+      const matchesQuery = !q || [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q);
+      return matchesQuery
+        && (!companyFilter || j.company_name === companyFilter)
+        && (!workModeFilter || (j.work_mode || "") === workModeFilter)
+        && (!experienceFilter || (j.experience_level || "") === experienceFilter)
+        && (!locationFilter || (j.location_country || "") === locationFilter)
+        && (!sponsorshipFilter || (j.sponsorship_status || "") === sponsorshipFilter)
+        && (!categoryFilter || getCategory(j) === categoryFilter);
+    });
+  }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter]);
 
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
