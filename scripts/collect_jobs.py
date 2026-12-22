@@ -112,6 +112,30 @@ def lever_jobs(board):
         })
     return results
 
+
+def sync_google_sheet(jobs):
+    endpoint = os.environ.get("GOOGLE_APPS_SCRIPT_URL")
+    token = os.environ.get("DAILYTECH_SECRET")
+    if not endpoint or not token:
+        print("Google Sheets sync skipped: required GitHub secrets are not configured.")
+        return
+    body = json.dumps({"token": token, "jobs": jobs}).encode("utf-8")
+    request = urllib.request.Request(
+        endpoint,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode("utf-8"))
+            print(f"Google Sheets sync: {result}")
+            if not result.get("success"):
+                raise RuntimeError(f"Google Sheets rejected sync: {result}")
+    except Exception as exc:
+        print(f"Google Sheets sync failed: {exc}")
+        raise
+
 def main():
     collected = []
     for board in GREENHOUSE_BOARDS:
@@ -130,6 +154,7 @@ def main():
     data = {"updated_at": datetime.now(timezone.utc).isoformat(), "jobs": jobs}
     OUTPUT.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Collected {len(jobs)} US software job listings.")
+    sync_google_sheet(jobs)
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
