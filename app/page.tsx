@@ -146,7 +146,22 @@ export default function Home() {
         </div>)}
       </section>}
       {notice && <p role="status" style={muted}>{notice}</p>}
-      <div style={{...panel,maxWidth:"none",margin:"24px 0 16px"}}><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search title, company, location or keyword..." style={search}/><p style={muted}>{filtered.length.toLocaleString()} available listings · {jobs.length.toLocaleString()} total</p></div>
+      <div style={{...panel,maxWidth:"none",margin:"24px 0 16px"}}>
+        <h2 style={{marginTop:0,fontSize:20}}>Find jobs that match your goals</h2>
+        <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search job title, company, location or keyword..." style={search}/>
+        <div style={filterGrid}>
+          <label style={filterLabel}>Job category<select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)} style={filterSelect}><option value="">All categories</option>{categories.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Company<select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)} style={filterSelect}><option value="">All companies</option>{filterOptions.companies.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Work arrangement<select value={workModeFilter} onChange={e=>setWorkModeFilter(e.target.value)} style={filterSelect}><option value="">All arrangements</option>{filterOptions.workModes.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Experience level<select value={experienceFilter} onChange={e=>setExperienceFilter(e.target.value)} style={filterSelect}><option value="">All experience levels</option>{filterOptions.experience.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Location<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} style={filterSelect}><option value="">All locations</option>{filterOptions.locations.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Visa sponsorship<select value={sponsorshipFilter} onChange={e=>setSponsorshipFilter(e.target.value)} style={filterSelect}><option value="">Any sponsorship status</option>{filterOptions.sponsorship.map(v=><option key={v}>{v}</option>)}</select></label>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
+          <p style={muted}>{filtered.length.toLocaleString()} matching listings · {jobs.length.toLocaleString()} total</p>
+          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");}}>Clear all filters</button>
+        </div>
+      </div>
       {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><p style={eyebrow}>{job.company_name}</p><h2 style={{fontSize:19,margin:"5px 0 9px"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
     </section>
   </main>;
@@ -165,6 +180,9 @@ const statCard: React.CSSProperties = {background:"#f5f7fc",borderRadius:10,padd
 const statNumber: React.CSSProperties = {fontSize:27,color:"#14213d"};
 const statusPill: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:700,letterSpacing:1,color:"#315ede",background:"#edf2ff",padding:"4px 7px",borderRadius:5,marginTop:7};
 const buttonDanger: React.CSSProperties = {background:"#fff5f5",color:"#c0392b",border:"1px solid #f1cccc",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
-const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #dfe5ef",borderRadius:9,fontSize:14};
+const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #dfe5ef",borderRadius:9,fontSize:14,boxSizing:"border-box"};
+const filterGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:12,marginTop:16};
+const filterLabel: React.CSSProperties = {display:"flex",flexDirection:"column",gap:6,fontSize:12,fontWeight:700,color:"#59657b"};
+const filterSelect: React.CSSProperties = {width:"100%",padding:12,border:"1px solid #dfe5ef",borderRadius:8,fontSize:13,background:"#fff",color:"#14213d"};
 const jobCard: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:13,padding:22,marginBottom:12};
 const applyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"11px 15px",borderRadius:8,fontSize:12,fontWeight:700,height:"fit-content"};
