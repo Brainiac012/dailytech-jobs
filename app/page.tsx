@@ -63,6 +63,27 @@ export default function Home() {
     return jobs.filter(j => [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q));
   }, [jobs, query]);
 
+  const jobAnalytics = useMemo(() => {
+    const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const recentJobs = jobs.filter(job => job.posted_at && new Date(job.posted_at).getTime() >= sevenDaysAgo);
+    const latestJobs = [...jobs]
+      .filter(job => job.posted_at)
+      .sort((a, b) => new Date(b.posted_at as string).getTime() - new Date(a.posted_at as string).getTime())
+      .slice(0, 5);
+    return {
+      companies: new Set(jobs.map(job => job.company_name.trim().toLowerCase()).filter(Boolean)).size,
+      remote: countMode("remote"),
+      hybrid: countMode("hybrid"),
+      onsite: jobs.filter(job => {
+        const mode = (job.work_mode || "").toLowerCase();
+        return mode.includes("on-site") || mode.includes("onsite") || mode.includes("on site");
+      }).length,
+      recentCount: recentJobs.length,
+      latestJobs,
+    };
+  }, [jobs]);
+
   async function updateMember(id: string, approval_status: "approved" | "rejected" | "suspended") {
     setNotice("");
     const { error } = await supabase.from("profiles").update({approval_status}).eq("id", id);
@@ -88,6 +109,23 @@ export default function Home() {
     <section style={{maxWidth:1050,margin:"38px auto",padding:"0 22px"}}>
       <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
       <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
+      {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
+        <p style={eyebrow}>PLATFORM OVERVIEW</p><h2 style={{marginTop:0}}>Job board analytics</h2>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Total jobs</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Companies hiring</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.remote.toLocaleString()}</strong><span style={muted}>Remote</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.hybrid.toLocaleString()}</strong><span style={muted}>Hybrid</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.onsite.toLocaleString()}</strong><span style={muted}>On-site</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in last 7 days</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="approved").length.toLocaleString()}</strong><span style={muted}>Approved members</span></div>
+        </div>
+        <h3 style={{marginTop:26}}>Recently posted jobs</h3>
+        {jobAnalytics.latestJobs.length === 0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.map(job => <div key={job.application_url} style={memberRow}>
+          <div style={{minWidth:210,flex:1}}><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div>
+          <span style={muted}>{new Date(job.posted_at as string).toLocaleDateString()}</span>
+        </div>)}
+      </section>}
       {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
         <p style={eyebrow}>ADMINISTRATION</p><h2 style={{marginTop:0}}>Member management</h2>
         <div style={statsGrid}>
