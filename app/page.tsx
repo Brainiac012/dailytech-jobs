@@ -14,7 +14,7 @@ type Profile = { id: string; email: string; full_name: string | null; role: stri
 
 export default function Home() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = createClient() as any;
   const [status, setStatus] = useState("checking");
   const [role, setRole] = useState("member");
   const [email, setEmail] = useState("");
