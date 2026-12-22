@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   collect:
@@ -20,21 +20,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Collect public employer listings
+      - name: Collect and sync jobs
         env:
           GOOGLE_APPS_SCRIPT_URL: ${{ secrets.GOOGLE_APPS_SCRIPT_URL }}
           DAILYTECH_SECRET: ${{ secrets.DAILYTECH_SECRET }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: https://ighvzjmpqrmbbhhgdlma.supabase.co
         run: python scripts/collect_jobs.py
-
-      - name: Commit updated feed
-        run: |
-          if git diff --quiet -- public/jobs.json; then
-            echo "No feed changes."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/jobs.json
-          git commit -m "chore: refresh daily job feed"
-          git pull --rebase origin main
-          git push
