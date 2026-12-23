@@ -131,7 +131,7 @@ def ashby_jobs(board, company_name):
             "location_country": f"{location}, United States" if location else "United States",
             "work_mode": classify_mode(location, workplace),
             "application_url": item.get("applyUrl") or item.get("jobUrl", ""),
-            "job_description": re.sub(r"\\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
+            "job_description": re.sub(r"\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
             "source_name": "Ashby",
             "posted_at": item.get("publishedAt"),
             "experience_level": "Not specified",
