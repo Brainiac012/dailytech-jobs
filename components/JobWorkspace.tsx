@@ -12,6 +12,7 @@ type Job = {
 };
 type JobAlert = { id: string; alert_name: string; keywords: string; location: string | null; work_mode: string | null; frequency: "daily" | "weekly"; is_active: boolean; };
 type Profile = { id: string; email: string; full_name: string | null; role: string; approval_status: string; created_at: string };
+type JobBid = { id: string; client_name: string; opportunity_title: string; company_name: string | null; platform: string | null; opportunity_url: string | null; bid_amount: number | null; currency: string; status: string; deadline_at: string | null; submitted_at: string | null; follow_up_at: string | null; proposal: string | null; notes: string | null; created_at: string };
 type Section = "dashboard" | "find-jobs" | "saved-jobs" | "alerts" | "applications" | "profile" | "settings" | "job-quality";
 
 export default function JobWorkspace({ initialSection = "dashboard" }: { initialSection?: Section }) {
@@ -36,6 +37,16 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [activeSection, setActiveSection] = useState<Section>(initialSection);
   const [savingUrl, setSavingUrl] = useState("");
   const [members, setMembers] = useState<Profile[]>([]);
+  const [bids, setBids] = useState<JobBid[]>([]);
+  const [bidBusy, setBidBusy] = useState(false);
+  const [bidClient, setBidClient] = useState("");
+  const [bidTitle, setBidTitle] = useState("");
+  const [bidCompany, setBidCompany] = useState("");
+  const [bidPlatform, setBidPlatform] = useState("");
+  const [bidUrl, setBidUrl] = useState("");
+  const [bidAmount, setBidAmount] = useState("");
+  const [bidDeadline, setBidDeadline] = useState("");
+  const [bidNotes, setBidNotes] = useState("");
   const [query, setQuery] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [workModeFilter, setWorkModeFilter] = useState("");
@@ -85,6 +96,10 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         if (!active) return;
         if (alertError) setNotice("Couldn't load job alerts: " + alertError.message);
         else setAlerts((alertData || []) as JobAlert[]);
+        const { data: bidData, error: bidError } = await supabase.from("job_bids").select("*").eq("user_id", session.user.id).order("created_at", { ascending: false });
+        if (!active) return;
+        if (bidError) setNotice("Couldn't load your bids: " + bidError.message);
+        else setBids((bidData || []) as JobBid[]);
         if (profile.role === "admin") {
           const { data: allMembers, error: membersError } = await supabase.from("profiles")
             .select("id,email,full_name,role,approval_status,created_at")
@@ -319,6 +334,49 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     const { error } = await supabase.from("job_alerts").delete().eq("id", id);
     if (error) setNotice("Couldn't delete alert: " + error.message);
     else { setAlerts(current => current.filter(alert => alert.id !== id)); setNotice("Alert deleted."); }
+  }
+
+  async function createBid(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (bidBusy) return;
+    setBidBusy(true); setNotice("");
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNotice("Please sign in again."); setBidBusy(false); return; }
+    const { data, error } = await supabase.from("job_bids").insert({
+      user_id: user.id,
+      client_name: bidClient.trim(),
+      opportunity_title: bidTitle.trim(),
+      company_name: bidCompany.trim() || null,
+      platform: bidPlatform.trim() || null,
+      opportunity_url: bidUrl.trim() || null,
+      bid_amount: bidAmount ? Number(bidAmount) : null,
+      deadline_at: bidDeadline ? new Date(bidDeadline + "T23:59:00").toISOString() : null,
+      notes: bidNotes.trim() || null
+    }).select("*").single();
+    if (error) setNotice("Couldn't save bid: " + error.message);
+    else {
+      setBids(current => [data as JobBid, ...current]);
+      setBidClient(""); setBidTitle(""); setBidCompany(""); setBidPlatform("");
+      setBidUrl(""); setBidAmount(""); setBidDeadline(""); setBidNotes("");
+      setNotice("Opportunity added to Bid Management.");
+    }
+    setBidBusy(false);
+  }
+
+  async function updateBidStatus(id: string, nextStatus: string) {
+    setNotice("");
+    const changes: Record<string, unknown> = { status: nextStatus };
+    if (nextStatus === "Submitted") changes.submitted_at = new Date().toISOString();
+    const { data, error } = await supabase.from("job_bids").update(changes).eq("id", id).select("*").single();
+    if (error) setNotice("Couldn't update bid: " + error.message);
+    else setBids(current => current.map(bid => bid.id === id ? data as JobBid : bid));
+  }
+
+  async function deleteBid(id: string) {
+    if (!window.confirm("Delete this bid record? This cannot be undone.")) return;
+    const { error } = await supabase.from("job_bids").delete().eq("id", id);
+    if (error) setNotice("Couldn't delete bid: " + error.message);
+    else { setBids(current => current.filter(bid => bid.id !== id)); setNotice("Bid record deleted."); }
   }
 
   async function updateMember(id: string, approval_status: "approved" | "rejected" | "suspended") {
@@ -603,7 +661,49 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </div>)}
         </section>
       </>}
-      {activeSection==="applications" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>BIDDER WORKSPACE</p><h2>Bid Management</h2><p style={muted}>Manage client opportunities, proposals, bid deadlines and outcomes in one place. The secure bid database has been prepared; the interactive workspace is the next build step.</p></section>}
+      {activeSection==="applications" && <>
+        <p style={eyebrow}>BIDDER WORKSPACE</p>
+        <h2 style={{fontSize:28,margin:"8px 0"}}>Manage your client opportunities</h2>
+        <p style={muted}>Record opportunities, track proposal progress and keep an eye on deadlines. Each member sees only their own bid records.</p>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{bids.length}</strong><span style={muted}>Total bids</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Submitted"||b.status==="In discussion").length}</strong><span style={muted}>In progress</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Won").length}</strong><span style={muted}>Won</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Lost").length}</strong><span style={muted}>Lost</span></div>
+        </div>
+        <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+          <h3 style={{marginTop:0}}>Add an opportunity</h3>
+          <form onSubmit={createBid} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
+            <label style={filterLabel}>Client name *<input required value={bidClient} onChange={e=>setBidClient(e.target.value)} placeholder="Client or account name" style={filterSelect}/></label>
+            <label style={filterLabel}>Opportunity title *<input required value={bidTitle} onChange={e=>setBidTitle(e.target.value)} placeholder="e.g. Frontend developer contract" style={filterSelect}/></label>
+            <label style={filterLabel}>Company<input value={bidCompany} onChange={e=>setBidCompany(e.target.value)} placeholder="Hiring company" style={filterSelect}/></label>
+            <label style={filterLabel}>Platform<input value={bidPlatform} onChange={e=>setBidPlatform(e.target.value)} placeholder="e.g. Upwork, LinkedIn" style={filterSelect}/></label>
+            <label style={filterLabel}>Opportunity link<input type="url" value={bidUrl} onChange={e=>setBidUrl(e.target.value)} placeholder="https://..." style={filterSelect}/></label>
+            <label style={filterLabel}>Bid amount (USD)<input type="number" min="0" step="0.01" value={bidAmount} onChange={e=>setBidAmount(e.target.value)} placeholder="0.00" style={filterSelect}/></label>
+            <label style={filterLabel}>Deadline<input type="date" value={bidDeadline} onChange={e=>setBidDeadline(e.target.value)} style={filterSelect}/></label>
+            <label style={{...filterLabel,gridColumn:"1 / -1"}}>Notes<textarea value={bidNotes} onChange={e=>setBidNotes(e.target.value)} rows={3} placeholder="Requirements, next steps or internal notes..." style={filterSelect}/></label>
+            <div><button type="submit" style={button} disabled={bidBusy}>{bidBusy ? "Saving..." : "Add opportunity"}</button></div>
+          </form>
+        </section>
+        <section style={{...panel,maxWidth:"none"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><h3 style={{margin:0}}>Your bid pipeline ({bids.length})</h3><span style={muted}>Change status as work progresses</span></div>
+          {bids.length===0 ? <p style={muted}>No opportunities added yet. Use the form above to create your first bid record.</p> : bids.map(bid=><div key={bid.id} style={{...memberRow,alignItems:"flex-start"}}>
+            <div style={{minWidth:220,flex:1}}>
+              <strong>{bid.opportunity_title}</strong>
+              <div style={muted}>{bid.client_name}{bid.company_name ? " · "+bid.company_name : ""}{bid.platform ? " · "+bid.platform : ""}</div>
+              <div style={muted}>{bid.bid_amount !== null ? bid.currency+" "+Number(bid.bid_amount).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" · " : ""}{bid.deadline_at ? "Deadline: "+new Date(bid.deadline_at).toLocaleDateString() : "No deadline set"}</div>
+              {bid.notes && <p style={{...muted,margin:"6px 0"}}>{bid.notes}</p>}
+              {bid.opportunity_url && <a href={bid.opportunity_url} target="_blank" rel="noreferrer" style={{fontSize:12,color:"#315ede"}}>Open opportunity ↗</a>}
+            </div>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+              <select aria-label={"Status for "+bid.opportunity_title} value={bid.status} onChange={e=>updateBidStatus(bid.id,e.target.value)} style={{...filterSelect,width:"auto",minWidth:145}}>
+                {["Draft","Ready to submit","Submitted","In discussion","Won","Lost","Cancelled"].map(value=><option key={value}>{value}</option>)}
+              </select>
+              <button style={buttonDanger} onClick={()=>deleteBid(bid.id)}>Delete</button>
+            </div>
+          </div>)}
+        </section>
+      </>}
       {activeSection==="profile" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>YOUR ACCOUNT</p><h2>My Profile</h2><p style={muted}>Signed in as {email}.</p></section>}
       {activeSection==="settings" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PREFERENCES</p><h2>Settings</h2><p style={muted}>Account and notification preferences will be managed here.</p></section>}
       </div>
