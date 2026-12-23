@@ -22,6 +22,9 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
+  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);
+  const [showSelectionReview, setShowSelectionReview] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [alerts, setAlerts] = useState<JobAlert[]>([]);
   const [alertName, setAlertName] = useState("");
   const [alertKeywords, setAlertKeywords] = useState("");
@@ -138,6 +141,53 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter, dateFilter, dateFrom, dateTo]);
 
   const visibleJobs = activeSection === "saved-jobs" ? filtered.filter(job => savedJobUrls.includes(job.application_url)) : filtered;
+  const selectedJobs = jobs.filter(job => selectedJobUrls.includes(job.application_url));
+  const allVisibleSelected = visibleJobs.length > 0 && visibleJobs.every(job => selectedJobUrls.includes(job.application_url));
+
+  function toggleJobSelection(applicationUrl: string) {
+    setSelectedJobUrls(current => current.includes(applicationUrl)
+      ? current.filter(url => url !== applicationUrl)
+      : [...current, applicationUrl]);
+  }
+
+  function toggleSelectAllVisible() {
+    setSelectedJobUrls(current => allVisibleSelected
+      ? current.filter(url => !visibleJobs.some(job => job.application_url === url))
+      : [...new Set([...current, ...visibleJobs.map(job => job.application_url)])]);
+  }
+
+  async function saveSelectedJobs() {
+    if (bulkBusy || selectedJobs.length === 0) return;
+    setBulkBusy(true); setNotice("");
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNotice("Please sign in again to save jobs."); setBulkBusy(false); return; }
+    const toSave = selectedJobs.filter(job => !savedJobUrls.includes(job.application_url));
+    if (toSave.length === 0) {
+      setNotice("All selected jobs are already in Saved Jobs.");
+      setBulkBusy(false);
+      return;
+    }
+    const { error } = await supabase.from("saved_jobs").insert(toSave.map(job => ({ user_id: user.id, application_url: job.application_url })));
+    if (error) setNotice("Couldn't save selected jobs: " + error.message);
+    else {
+      setSavedJobUrls(current => [...new Set([...current, ...toSave.map(job => job.application_url)])]);
+      setNotice(toSave.length + " selected job" + (toSave.length === 1 ? " has" : "s have") + " been added to Saved Jobs.");
+    }
+    setBulkBusy(false);
+  }
+
+  function exportSelectedJobs() {
+    if (selectedJobs.length === 0) return;
+    const columns: (keyof Job)[] = ["company_name", "job_title", "location_country", "work_mode", "experience_level", "posted_at", "source_name", "application_url", "job_description", "sponsorship_status"];
+    const csvCell = (value: unknown) => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+    const csv = [columns.join(","), ...selectedJobs.map(job => columns.map(column => csvCell(job[column])).join(","))].join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "dailytech-selected-jobs-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  }
 
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
@@ -414,7 +464,30 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
         </div>
       </div>
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at, job.source_name) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatJobDate(job.posted_at, job.source_name)}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      <section style={{...panel,maxWidth:"none",margin:"0 0 16px",padding:18}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+          <label style={{display:"flex",alignItems:"center",gap:9,fontSize:13,fontWeight:700,color:"#263653",cursor:"pointer"}}>
+            <input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} disabled={visibleJobs.length===0} /> Select all {visibleJobs.length ? visibleJobs.length.toLocaleString() + " visible jobs" : "jobs"}
+          </label>
+          <strong style={{fontSize:13,color:"#315ede"}}>{selectedJobs.length} selected</strong>
+        </div>
+        {selectedJobs.length > 0 && <>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
+            <button style={button} onClick={saveSelectedJobs} disabled={bulkBusy}>{bulkBusy ? "Saving..." : "♡ Save selected"}</button>
+            <button style={buttonSecondary} onClick={exportSelectedJobs}>↓ Export CSV</button>
+            <button style={buttonSecondary} onClick={()=>setShowSelectionReview(value=>!value)}>{showSelectionReview ? "Hide review" : "Review selected"}</button>
+            <button style={buttonDanger} onClick={()=>{setSelectedJobUrls([]);setShowSelectionReview(false);}}>Clear selection</button>
+          </div>
+          {showSelectionReview && <div style={{marginTop:14,borderTop:"1px solid #edf0f5",paddingTop:12}}>
+            <strong style={{fontSize:13}}>Your selected jobs</strong>
+            {selectedJobs.map(job=><div key={job.application_url} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,padding:"9px 0",borderBottom:"1px solid #f0f2f6"}}>
+              <div style={{minWidth:0}}><strong style={{fontSize:12}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {job.location_country || "United States"}</div></div>
+              <button style={buttonSecondary} onClick={()=>toggleJobSelection(job.application_url)}>Remove</button>
+            </div>)}
+          </div>}
+        </>}
+      </section>
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={{...jobCard,border:selectedJobUrls.includes(job.application_url)?"2px solid #315ede":jobCard.border}}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div style={{display:"flex",gap:12,alignItems:"flex-start"}}><input aria-label={"Select " + job.job_title + " at " + job.company_name} type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={()=>toggleJobSelection(job.application_url)} style={{width:17,height:17,marginTop:5,accentColor:"#315ede"}}/><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at, job.source_name) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatJobDate(job.posted_at, job.source_name)}</p></div></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
 
       </>}
       {activeSection==="alerts" && <>
