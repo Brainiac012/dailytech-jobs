@@ -10,6 +10,7 @@ type Job = {
   job_description: string | null; posted_at: string | null;
   experience_level: string | null; sponsorship_status: string | null;
 };
+type JobAlert = { id: string; alert_name: string; keywords: string; location: string | null; work_mode: string | null; frequency: "daily" | "weekly"; is_active: boolean; };
 type Profile = { id: string; email: string; full_name: string | null; role: string; approval_status: string; created_at: string };
 type Section = "dashboard" | "find-jobs" | "saved-jobs" | "alerts" | "applications" | "profile" | "settings";
 
@@ -21,6 +22,13 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
+  const [alerts, setAlerts] = useState<JobAlert[]>([]);
+  const [alertName, setAlertName] = useState("");
+  const [alertKeywords, setAlertKeywords] = useState("");
+  const [alertLocation, setAlertLocation] = useState("");
+  const [alertWorkMode, setAlertWorkMode] = useState("");
+  const [alertFrequency, setAlertFrequency] = useState<"daily" | "weekly">("daily");
+  const [alertBusy, setAlertBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection);
   const [savingUrl, setSavingUrl] = useState("");
   const [members, setMembers] = useState<Profile[]>([]);
@@ -61,6 +69,10 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         if (!active) return;
         if (savedError) setNotice("Couldn't load your saved jobs: " + savedError.message);
         else setSavedJobUrls((savedData || []).map((item: {application_url:string}) => item.application_url));
+        const { data: alertData, error: alertError } = await supabase.from("job_alerts").select("*").eq("user_id", session.user.id).order("created_at", { ascending: false });
+        if (!active) return;
+        if (alertError) setNotice("Couldn't load job alerts: " + alertError.message);
+        else setAlerts((alertData || []) as JobAlert[]);
         if (profile.role === "admin") {
           const { data: allMembers, error: membersError } = await supabase.from("profiles")
             .select("id,email,full_name,role,approval_status,created_at")
@@ -161,6 +173,38 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     if (result.error) setNotice("Couldn't update saved jobs: " + result.error.message);
     else setSavedJobUrls(current => alreadySaved ? current.filter(url => url !== applicationUrl) : [...current, applicationUrl]);
     setSavingUrl("");
+  }
+
+  async function createJobAlert(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (alertBusy) return;
+    setAlertBusy(true); setNotice("");
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNotice("Please sign in again."); setAlertBusy(false); return; }
+    const { data, error } = await supabase.from("job_alerts").insert({
+      user_id: user.id, alert_name: alertName.trim(), keywords: alertKeywords.trim(),
+      location: alertLocation.trim() || null, work_mode: alertWorkMode || null, frequency: alertFrequency
+    }).select("*").single();
+    if (error) setNotice("Couldn't create alert: " + error.message);
+    else {
+      setAlerts(current => [data as JobAlert, ...current]);
+      setAlertName(""); setAlertKeywords(""); setAlertLocation(""); setAlertWorkMode("");
+      setAlertFrequency("daily"); setNotice("Your job alert has been created.");
+    }
+    setAlertBusy(false);
+  }
+
+  async function changeAlert(id: string, changes: Partial<JobAlert>) {
+    setNotice("");
+    const { data, error } = await supabase.from("job_alerts").update(changes).eq("id", id).select("*").single();
+    if (error) setNotice("Couldn't update alert: " + error.message);
+    else setAlerts(current => current.map(alert => alert.id === id ? data as JobAlert : alert));
+  }
+
+  async function deleteAlert(id: string) {
+    const { error } = await supabase.from("job_alerts").delete().eq("id", id);
+    if (error) setNotice("Couldn't delete alert: " + error.message);
+    else { setAlerts(current => current.filter(alert => alert.id !== id)); setNotice("Alert deleted."); }
   }
 
   async function updateMember(id: string, approval_status: "approved" | "rejected" | "suspended") {
@@ -277,7 +321,35 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
 
       </>}
-      {activeSection==="alerts" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PERSONALIZED NOTIFICATIONS</p><h2>Job Alerts</h2><p style={muted}>Your dedicated email alert preferences will be built here next.</p></section>}
+      {activeSection==="alerts" && <>
+        <section style={{...panel,maxWidth:"none",marginBottom:18}}>
+          <p style={eyebrow}>PERSONALIZED NOTIFICATIONS</p><h2 style={{marginTop:0}}>Create a job alert</h2>
+          <p style={muted}>Save the roles you want to hear about. Email delivery will be connected after your preferences are working.</p>
+          <form onSubmit={createJobAlert} style={{display:"grid",gap:12}}>
+            <label style={filterLabel}>Alert name<input required value={alertName} onChange={e=>setAlertName(e.target.value)} placeholder="e.g. Remote React Developer" style={filterSelect}/></label>
+            <label style={filterLabel}>Keywords<input required value={alertKeywords} onChange={e=>setAlertKeywords(e.target.value)} placeholder="e.g. React, frontend, junior" style={filterSelect}/></label>
+            <label style={filterLabel}>Location<input value={alertLocation} onChange={e=>setAlertLocation(e.target.value)} placeholder="e.g. United States or Remote" style={filterSelect}/></label>
+            <label style={filterLabel}>Work arrangement<select value={alertWorkMode} onChange={e=>setAlertWorkMode(e.target.value)} style={filterSelect}><option value="">Any arrangement</option><option value="Remote">Remote</option><option value="Hybrid">Hybrid</option><option value="On-site">On-site</option></select></label>
+            <label style={filterLabel}>Email frequency<select value={alertFrequency} onChange={e=>setAlertFrequency(e.target.value as "daily"|"weekly")} style={filterSelect}><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+            <div><button type="submit" style={button} disabled={alertBusy}>{alertBusy ? "Creating..." : "Create alert"}</button></div>
+          </form>
+        </section>
+        <section style={{...panel,maxWidth:"none"}}>
+          <h2 style={{marginTop:0}}>Your saved alerts ({alerts.length})</h2>
+          {alerts.length===0 ? <p style={muted}>You haven't created any alerts yet. Create your first alert above.</p> : alerts.map(alert=><div key={alert.id} style={memberRow}>
+            <div style={{minWidth:220,flex:1}}>
+              <strong>{alert.alert_name}</strong>
+              <div style={muted}>Keywords: {alert.keywords}</div>
+              <div style={muted}>{alert.location || "Any location"} · {alert.work_mode || "Any work arrangement"} · {alert.frequency}</div>
+              <span style={statusPill}>{alert.is_active ? "ACTIVE" : "PAUSED"}</span>
+            </div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <button style={buttonSecondary} onClick={()=>changeAlert(alert.id,{is_active:!alert.is_active})}>{alert.is_active ? "Pause" : "Activate"}</button>
+              <button style={buttonDanger} onClick={()=>deleteAlert(alert.id)}>Delete</button>
+            </div>
+          </div>)}
+        </section>
+      </>}
       {activeSection==="applications" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>APPLICATION MANAGEMENT</p><h2>Application Tracker</h2><p style={muted}>Track applications, interviews, rejections and offers here. This page will be built as a separate feature.</p></section>}
       {activeSection==="profile" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>YOUR ACCOUNT</p><h2>My Profile</h2><p style={muted}>Signed in as {email}.</p></section>}
       {activeSection==="settings" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PREFERENCES</p><h2>Settings</h2><p style={muted}>Account and notification preferences will be managed here.</p></section>}
