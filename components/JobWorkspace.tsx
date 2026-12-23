@@ -284,8 +284,10 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in last 7 days</span></div>
         </div><section style={{...panel,maxWidth:"none",marginTop:22}}><h3 style={{marginTop:0}}>Latest opportunities</h3>{jobAnalytics.latestJobs.slice(0,3).map(job=><div key={job.application_url} style={memberRow}><div><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>Browse jobs</button></div>)}<button style={button} onClick={()=>router.push("/jobs")}>Explore all jobs</button></section></>}
 
-      <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
-      <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
+      {(activeSection==="find-jobs" || activeSection==="saved-jobs") && <>
+        <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
+        <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
+      </>}
       {activeSection==="dashboard" && role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
         <p style={eyebrow}>PLATFORM OVERVIEW</p><h2 style={{marginTop:0}}>Job board analytics</h2>
         <p style={muted}>A live snapshot of the opportunities currently available in DailyTech Jobs.</p>
