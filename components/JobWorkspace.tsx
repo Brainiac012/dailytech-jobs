@@ -207,7 +207,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         const url = new URL(job.application_url);
         url.hash = "";
         url.search = "";
-        return url.toString().replace(/\\/$/, "").toLowerCase();
+        return url.toString().replace(/\/$/, "").toLowerCase();
       } catch {
         return (job.application_url || "").trim().toLowerCase();
       }
