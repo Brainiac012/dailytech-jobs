@@ -230,6 +230,32 @@ def validate_collected_jobs(jobs):
     return valid
 
 
+
+def filter_recent_jobs(jobs, days=14):
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    recent = []
+    removed_old = 0
+    removed_undated = 0
+
+    for job in jobs:
+        normalized = normalize_posted_at(job.get("posted_at"))
+        if not normalized:
+            removed_undated += 1
+            continue
+        posted = datetime.fromisoformat(normalized)
+        if posted < cutoff:
+            removed_old += 1
+            continue
+        job["posted_at"] = normalized
+        recent.append(job)
+
+    print(
+        f"14-day retention: keeping {len(recent)} jobs; "
+        f"removing {removed_old} older jobs and {removed_undated} undated jobs."
+    )
+    return recent
+
+
 def sync_google_sheet(jobs):
     endpoint = os.environ.get("GOOGLE_APPS_SCRIPT_URL")
     token = os.environ.get("DAILYTECH_SECRET")
@@ -286,6 +312,31 @@ def sync_supabase(jobs):
             raise
 
 
+
+def prune_supabase_jobs(days=14):
+    project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
+
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    headers = {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Prefer": "return=minimal"
+    }
+
+    for filter_value, label in ((f"lt.{cutoff}", "older than 14 days"), ("is.null", "without a posting date")):
+        endpoint = f"{project_url}/rest/v1/jobs?posted_at={filter_value}"
+        request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                print(f"Supabase retention cleanup ({label}): HTTP {response.status}")
+        except Exception as exc:
+            print(f"Supabase retention cleanup failed ({label}): {exc}")
+            raise
+
+
 def main():
     collected = []
     for board in GREENHOUSE_BOARDS:
@@ -296,10 +347,12 @@ def main():
         collected.extend(ashby_jobs(board, company_name))
 
     jobs = validate_collected_jobs(collected)
+    jobs = filter_recent_jobs(jobs, days=14)
     jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
     print(f"Collected {len(jobs)} US software job listings.")
     sync_google_sheet(jobs)
     sync_supabase(jobs)
+    prune_supabase_jobs(days=14)
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
