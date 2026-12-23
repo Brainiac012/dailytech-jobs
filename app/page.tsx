@@ -19,6 +19,9 @@ export default function Home() {
   const [role, setRole] = useState("member");
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
+  const [jobView, setJobView] = useState<"all" | "saved">("all");
+  const [savingUrl, setSavingUrl] = useState("");
   const [members, setMembers] = useState<Profile[]>([]);
   const [query, setQuery] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
@@ -52,6 +55,11 @@ export default function Home() {
         if (!active) return;
         if (error) setNotice("We couldn't load the job listings: " + error.message);
         else setJobs((data || []) as Job[]);
+        const { data: savedData, error: savedError } = await supabase.from("saved_jobs")
+          .select("application_url").eq("user_id", session.user.id);
+        if (!active) return;
+        if (savedError) setNotice("Couldn't load your saved jobs: " + savedError.message);
+        else setSavedJobUrls((savedData || []).map((item: {application_url:string}) => item.application_url));
         if (profile.role === "admin") {
           const { data: allMembers, error: membersError } = await supabase.from("profiles")
             .select("id,email,full_name,role,approval_status,created_at")
@@ -116,6 +124,8 @@ export default function Home() {
     });
   }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter, dateFilter, dateFrom, dateTo]);
 
+  const visibleJobs = jobView === "saved" ? filtered.filter(job => savedJobUrls.includes(job.application_url)) : filtered;
+
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -136,6 +146,21 @@ export default function Home() {
       latestJobs,
     };
   }, [jobs]);
+
+  async function toggleSavedJob(applicationUrl: string) {
+    if (savingUrl) return;
+    setSavingUrl(applicationUrl);
+    setNotice("");
+    const alreadySaved = savedJobUrls.includes(applicationUrl);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNotice("Please sign in again to manage saved jobs."); setSavingUrl(""); return; }
+    const result = alreadySaved
+      ? await supabase.from("saved_jobs").delete().eq("user_id", user.id).eq("application_url", applicationUrl)
+      : await supabase.from("saved_jobs").insert({ application_url: applicationUrl, user_id: user.id });
+    if (result.error) setNotice("Couldn't update saved jobs: " + result.error.message);
+    else setSavedJobUrls(current => alreadySaved ? current.filter(url => url !== applicationUrl) : [...current, applicationUrl]);
+    setSavingUrl("");
+  }
 
   async function updateMember(id: string, approval_status: "approved" | "rejected" | "suspended") {
     setNotice("");
@@ -199,7 +224,11 @@ export default function Home() {
         </div>)}
       </section>}
       {notice && <p role="status" style={muted}>{notice}</p>}
-      <div style={{...panel,maxWidth:"none",margin:"24px 0 16px"}}>
+      <div style={{display:"flex",gap:10,flexWrap:"wrap",margin:"24px 0 14px"}}>
+        <button style={jobView === "all" ? button : buttonSecondary} onClick={()=>setJobView("all")}>All jobs ({jobs.length.toLocaleString()})</button>
+        <button style={jobView === "saved" ? button : buttonSecondary} onClick={()=>setJobView("saved")}>Saved jobs ({savedJobUrls.length})</button>
+      </div>
+      <div style={{...panel,maxWidth:"none",margin:"0 0 16px"}}>
         <h2 style={{marginTop:0,fontSize:20}}>Find jobs that match your goals</h2>
         <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search job title, company, location or keyword..." style={search}/>
         <div style={filterGrid}>
@@ -220,7 +249,7 @@ export default function Home() {
           <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
         </div>
       </div>
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{jobView === "saved" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{jobView === "saved" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
     </section>
   </main>;
 }
