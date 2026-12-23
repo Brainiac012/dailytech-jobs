@@ -7,7 +7,7 @@ import { createClient } from "../lib/supabase/client";
 type Job = {
   application_url: string; company_name: string; job_title: string;
   location_country: string | null; work_mode: string | null;
-  job_description: string | null; posted_at: string | null;
+  job_description: string | null; posted_at: string | null; source_name: string | null;
   experience_level: string | null; sponsorship_status: string | null;
 };
 type JobAlert = { id: string; alert_name: string; keywords: string; location: string | null; work_mode: string | null; frequency: "daily" | "weekly"; is_active: boolean; };
@@ -302,12 +302,12 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             <div style={{...statCard,borderTop:"3px solid #315ede"}}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Available jobs</span></div>
             <div style={{...statCard,borderTop:"3px solid #16a078"}}><strong style={statNumber}>{savedJobUrls.length.toLocaleString()}</strong><span style={muted}>Saved jobs</span></div>
             <div style={{...statCard,borderTop:"3px solid #8b5cf6"}}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
-            <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>Posted today</span></div>
+            <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>New or updated today</span></div>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"minmax(0,1.5fr) minmax(240px,1fr)",gap:18,marginTop:22}}>
             <section style={{...panel,maxWidth:"none",margin:0}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:12}}><div><div style={eyebrow}>FRESH OPPORTUNITIES</div><h3 style={{margin:"5px 0 0",fontSize:18}}>Latest jobs</h3></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>View all</button></div>
-              {jobAnalytics.latestJobs.length===0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.slice(0,4).map(job=><div key={job.application_url} style={{...memberRow,padding:"13px 0"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {job.location_country || "United States"}</div></div><span style={{fontSize:11,color:"#315ede",fontWeight:700,whiteSpace:"nowrap"}}>{formatPostedAt(job.posted_at)}</span></div>)}
+              {jobAnalytics.latestJobs.length===0 ? <p style={muted}>No dated job activity is available yet.</p> : jobAnalytics.latestJobs.slice(0,4).map(job=><div key={job.application_url} style={{...memberRow,padding:"13px 0"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {job.location_country || "United States"}</div></div><span style={{fontSize:11,color:"#315ede",fontWeight:700,whiteSpace:"nowrap"}}>{formatJobDate(job.posted_at, job.source_name)}</span></div>)}
             </section>
             <section style={{...panel,maxWidth:"none",margin:0}}>
               <div style={eyebrow}>QUICK ACCESS</div><h3 style={{margin:"5px 0 14px",fontSize:18}}>Your workspace</h3>
@@ -325,8 +325,8 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         <p style={muted}>A live snapshot of the opportunities currently available in DailyTech Jobs.</p>
         <div style={statsGrid}>
           <div style={statCard}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Available jobs</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>Posted today</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in 7 days</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>New or updated today</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>New or updated in 7 days</span></div>
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.remote.toLocaleString()}</strong><span style={muted}>Remote jobs</span></div>
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.hybrid.toLocaleString()}</strong><span style={muted}>Hybrid jobs</span></div>
@@ -363,8 +363,8 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             </div>)}
           </div>
           <div style={{background:"#f8faff",border:"1px solid #e8edf7",borderRadius:12,padding:18}}>
-            <h3 style={{marginTop:0,fontSize:16}}>Recently posted jobs</h3>
-            {jobAnalytics.latestJobs.length === 0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.map(job => <div key={job.application_url} style={{padding:"10px 0",borderBottom:"1px solid #e8edf5"}}>
+            <h3 style={{marginTop:0,fontSize:16}}>Recent job activity</h3>
+            {jobAnalytics.latestJobs.length === 0 ? <p style={muted}>No dated job activity is available yet.</p> : jobAnalytics.latestJobs.map(job => <div key={job.application_url} style={{padding:"10px 0",borderBottom:"1px solid #e8edf5"}}>
               <strong style={{fontSize:13}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {new Date(job.posted_at as string).toLocaleDateString()}</div>
             </div>)}
           </div>
@@ -403,10 +403,10 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <label style={filterLabel}>Experience level<select value={experienceFilter} onChange={e=>setExperienceFilter(e.target.value)} style={filterSelect}><option value="">All experience levels</option>{filterOptions.experience.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Location<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} style={filterSelect}><option value="">All locations</option>{filterOptions.locations.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Visa sponsorship<select value={sponsorshipFilter} onChange={e=>setSponsorshipFilter(e.target.value)} style={filterSelect}><option value="">Any sponsorship status</option>{filterOptions.sponsorship.map(v=><option key={v}>{v}</option>)}</select></label>
-          <label style={filterLabel}>Date posted<select value={dateFilter} onChange={e=>setDateFilter(e.target.value)} style={filterSelect}><option value="any">Any time</option><option value="24h">Past 24 hours</option><option value="3d">Past 3 days</option><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option><option value="custom">Custom date range</option></select></label>
+          <label style={filterLabel}>Date posted / updated<select value={dateFilter} onChange={e=>setDateFilter(e.target.value)} style={filterSelect}><option value="any">Any time</option><option value="24h">Past 24 hours</option><option value="3d">Past 3 days</option><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option><option value="custom">Custom date range</option></select></label>
           {dateFilter === "custom" && <>
-            <label style={filterLabel}>Posted from<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e=>setDateFrom(e.target.value)} style={filterSelect}/></label>
-            <label style={filterLabel}>Posted until<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e=>setDateTo(e.target.value)} style={filterSelect}/></label>
+            <label style={filterLabel}>Date from<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e=>setDateFrom(e.target.value)} style={filterSelect}/></label>
+            <label style={filterLabel}>Date until<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e=>setDateTo(e.target.value)} style={filterSelect}/></label>
           </>}
         </div>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
@@ -414,7 +414,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
         </div>
       </div>
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at, job.source_name) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatJobDate(job.posted_at, job.source_name)}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
 
       </>}
       {activeSection==="alerts" && <>
@@ -454,30 +454,32 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   </main>;
 }
 
-function isNewToday(value: string | null) {
+function isNewToday(value: string | null, sourceName: string | null) {
+  if (sourceName === "Greenhouse (last updated)") return false;
   if (!value) return false;
   const timestamp = new Date(value).getTime();
   const elapsed = Date.now() - timestamp;
   return Number.isFinite(timestamp) && elapsed >= 0 && elapsed < 24 * 60 * 60 * 1000;
 }
 
-function formatPostedAt(value: string | null) {
-  if (!value) return "Posting date unavailable";
+function formatJobDate(value: string | null, sourceName: string | null) {
+  const datePrefix = sourceName === "Greenhouse (last updated)" ? "Last updated" : "Posted";
+  if (!value) return "Date unavailable";
   const timestamp = new Date(value).getTime();
-  if (!Number.isFinite(timestamp)) return "Posting date unavailable";
+  if (!Number.isFinite(timestamp)) return "Date unavailable";
   const elapsed = Date.now() - timestamp;
-  if (elapsed < 0) return "Recently posted";
+  if (elapsed < 0) return datePrefix + " recently";
   if (elapsed < 60 * 60 * 1000) {
     const minutes = Math.max(1, Math.floor(elapsed / 60000));
-    return "Posted " + minutes + " minute" + (minutes === 1 ? "" : "s") + " ago";
+    return datePrefix + " " + minutes + " minute" + (minutes === 1 ? "" : "s") + " ago";
   }
   if (elapsed < 24 * 60 * 60 * 1000) {
     const hours = Math.floor(elapsed / (60 * 60 * 1000));
-    return "Posted " + hours + " hour" + (hours === 1 ? "" : "s") + " ago";
+    return datePrefix + " " + hours + " hour" + (hours === 1 ? "" : "s") + " ago";
   }
   const days = Math.floor(elapsed / (24 * 60 * 60 * 1000));
-  if (days < 30) return "Posted " + days + " day" + (days === 1 ? "" : "s") + " ago";
-  return "Posted on " + new Date(timestamp).toLocaleDateString();
+  if (days < 30) return datePrefix + " " + days + " day" + (days === 1 ? "" : "s") + " ago";
+  return datePrefix + " on " + new Date(timestamp).toLocaleDateString();
 }
 
 const appShell: React.CSSProperties = {minHeight:"100vh",background:"#f4f6fb",display:"flex",fontFamily:"Arial,sans-serif",color:"#14213d"};
