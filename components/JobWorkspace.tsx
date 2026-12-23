@@ -495,7 +495,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </tr></thead>
           <tbody>{visibleJobs.map(job => {
             const expanded = expandedDescriptionUrls.includes(job.application_url);
-            const description = (job.job_description || "Visit the employer website for the full description.").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+            const description = (job.job_description || "Visit the employer website for the full description.").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
             const shortDescription = description.length > 115 ? description.slice(0, 115).trimEnd() + "…" : description;
             return <tr key={job.application_url} style={{background:selectedJobUrls.includes(job.application_url)?"#f1f5ff":"#fff"}}>
               {role === "admin" && <td style={jobTd}><input aria-label={"Select " + job.job_title + " at " + job.company_name} type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={()=>toggleJobSelection(job.application_url)} /></td>}
