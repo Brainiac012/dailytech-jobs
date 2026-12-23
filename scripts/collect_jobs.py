@@ -20,7 +20,11 @@ GREENHOUSE_BOARDS = [
     "instacart", "robinhood", "gusto", "mercury",
     # Additional Greenhouse employers verified against curated live-board directories
     "databricks", "coreweave", "scaleai", "gleanwork", "elastic",
-    "okta", "braze", "klaviyo", "intercom", "smartsheet"
+    "okta", "braze", "klaviyo", "intercom", "smartsheet",
+    # Newly added Greenhouse boards — validate live responses in the next run
+    "gitlab", "lyft", "peloton", "samsara", "flexport",
+    "carta", "toast", "chime", "airtable", "squarespace",
+    "mixpanel", "hubspotjobs", "fivetran", "coupang", "spacex"
 ]
 
 # Lever slugs previously configured all returned HTTP 404; re-add only
@@ -47,7 +51,23 @@ ASHBY_BOARDS = {
     "retool": "Retool",
     "rippling": "Rippling",
     "benchling": "Benchling",
-    "vercel": "Vercel"
+    "vercel": "Vercel",
+    # Newly added Ashby boards — validate live responses in the next run
+    "cohere": "Cohere",
+    "harvey": "Harvey",
+    "snowflake": "Snowflake",
+    "runway": "Runway",
+    "elevenlabs": "ElevenLabs",
+    "modal": "Modal",
+    "supabase": "Supabase",
+    "replit": "Replit",
+    "sentry": "Sentry",
+    "watershed": "Watershed",
+    "zapier": "Zapier",
+    "vanta": "Vanta",
+    "1password": "1Password",
+    "airwallex": "Airwallex",
+    "lemonade": "Lemonade"
 }
 
 US_MARKERS = [
