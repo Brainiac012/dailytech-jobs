@@ -16,7 +16,10 @@ GREENHOUSE_BOARDS = [
     "stripe", "airbnb", "cloudflare", "datadog", "figma", "mongodb",
     "coinbase", "duolingo", "reddit", "roblox", "asana", "dropbox",
     "ramp", "brex", "webflow", "twilio", "anthropic", "pinterest",
-    "instacart", "robinhood", "gusto", "mercury"
+    "instacart", "robinhood", "gusto", "mercury",
+    # Additional Greenhouse employers verified against curated live-board directories
+    "databricks", "coreweave", "scaleai", "gleanwork", "elastic",
+    "okta", "braze", "klaviyo", "intercom", "smartsheet"
 ]
 
 # Lever slugs previously configured all returned HTTP 404; re-add only
@@ -37,7 +40,13 @@ ASHBY_BOARDS = {
     "plane": "Plane",
     "originhq": "Origin",
     "vesta": "Vesta",
-    "curri": "Curri"
+    "curri": "Curri",
+    # Additional public Ashby boards from verified company-board directories
+    "posthog": "PostHog",
+    "retool": "Retool",
+    "rippling": "Rippling",
+    "benchling": "Benchling",
+    "vercel": "Vercel"
 }
 
 US_MARKERS = [
