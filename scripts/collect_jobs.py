@@ -29,7 +29,18 @@ GREENHOUSE_BOARDS = [
 
 # Lever slugs previously configured all returned HTTP 404; re-add only
 # after confirming each company's current public Lever board URL.
-LEVER_BOARDS = []
+LEVER_BOARDS = ["palantir","ro","veeva","tala","wattpad","aircall","brightedge","zoox","outreach","highspot","kapwing"]
+
+WORKABLE_BOARDS = {
+    "huggingface": "Hugging Face", "eqltech": "EQL Tech",
+    "i-tech-people": "I-Tech People", "mondu": "Mondu"
+}
+SMARTRECRUITERS_BOARDS = {
+    "Visa": "Visa", "Equinox": "Equinox",
+    "TheWonderfulCompany": "The Wonderful Company", "Version1": "Version 1",
+    "BoschGroup": "Bosch Group", "DeliveryHero": "Delivery Hero"
+}
+BAMBOOHR_BOARDS = {"flyio": "Fly.io", "bitcoin": "Bitcoin.com"}
 
 # Ashby public Job Postings API. These board names have working public feeds.
 ASHBY_BOARDS = {
@@ -243,6 +254,137 @@ def lever_jobs(board):
     return results
 
 
+
+def clean_text(value):
+    value = re.sub(r"<[^>]+>", " ", str(value or ""))
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def lever_company_jobs(board):
+    try:
+        payload = get_json(f"https://api.lever.co/v0/postings/{board}?mode=json")
+    except Exception as exc:
+        BOARD_REPORT.append({"source":"Lever","board":board,"status":"failed","jobs":0,"error":str(exc)})
+        print(f"Lever {board}: FAILED — {exc}")
+        return []
+    results = []
+    for item in payload if isinstance(payload, list) else []:
+        title = item.get("text", "")
+        categories = item.get("categories") or {}
+        location = categories.get("location", "")
+        if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+            continue
+        created = item.get("createdAt")
+        posted = datetime.fromtimestamp(created/1000, timezone.utc).isoformat() if created else None
+        results.append({
+            "company_name": board.replace("-"," ").title(), "job_title": title,
+            "location_country": f"{location}, United States", "work_mode": classify_mode(location,item.get("workplaceType")),
+            "application_url": item.get("hostedUrl") or item.get("applyUrl") or "",
+            "job_description": clean_text(item.get("descriptionPlain") or item.get("openingPlain"))[:1200] or "See the employer application page for the full job description.",
+            "source_name":"Lever (published date)","posted_at":posted,"experience_level":"Not specified",
+            "sponsorship_status":"Not disclosed — check employer listing","work_authorization":"Not verified — check employer listing"
+        })
+    BOARD_REPORT.append({"source":"Lever","board":board,"status":"success","jobs":len(results)})
+    print(f"Lever {board}: collected {len(results)} matching US software jobs.")
+    return results
+
+
+def workable_jobs(board, company_name):
+    try:
+        payload = get_json(f"https://apply.workable.com/api/v1/widget/accounts/{board}?details=true")
+    except Exception as exc:
+        BOARD_REPORT.append({"source":"Workable","board":board,"status":"failed","jobs":0,"error":str(exc)})
+        print(f"Workable {board}: FAILED — {exc}")
+        return []
+    items = payload.get("jobs",[]) if isinstance(payload,dict) else payload if isinstance(payload,list) else []
+    results = []
+    for item in items:
+        title = item.get("title") or item.get("full_title") or ""
+        loc = item.get("location") or {}
+        if isinstance(loc,dict):
+            location = loc.get("location_str") or ", ".join(x for x in [loc.get("city"),loc.get("region"),loc.get("country")] if x)
+            country = loc.get("country") or loc.get("country_code") or ""
+            workplace = loc.get("workplace_type") or ("remote" if loc.get("telecommuting") else "")
+        else:
+            location, country, workplace = str(loc), "", ""
+        if country and country.lower() not in ("united states","united states of america","usa","us"):
+            continue
+        if not country and not is_us_location(location):
+            continue
+        if not SOFTWARE_TERMS.search(title):
+            continue
+        results.append({
+            "company_name":company_name,"job_title":title,
+            "location_country":f"{location}, United States" if location else "United States",
+            "work_mode":classify_mode(location,workplace),
+            "application_url":item.get("application_url") or item.get("shortlink") or item.get("url") or "",
+            "job_description":clean_text(item.get("description") or item.get("description_html"))[:1200] or "See the employer application page for the full job description.",
+            "source_name":"Workable (published date)","posted_at":item.get("created_at") or item.get("published_at"),
+            "experience_level":"Not specified","sponsorship_status":"Not disclosed — check employer listing",
+            "work_authorization":"Not verified — check employer listing"
+        })
+    BOARD_REPORT.append({"source":"Workable","board":board,"status":"success","jobs":len(results)})
+    print(f"Workable {board}: collected {len(results)} matching US software jobs.")
+    return results
+
+
+def smartrecruiters_jobs(board, company_name):
+    base=f"https://api.smartrecruiters.com/v1/companies/{board}/postings"
+    results=[]; offset=0
+    try:
+        while True:
+            payload=get_json(f"{base}?limit=100&offset={offset}")
+            items=payload.get("content",[]) if isinstance(payload,dict) else []
+            if not items: break
+            for item in items:
+                title=item.get("name") or ""
+                loc=item.get("location") or {}
+                if isinstance(loc,dict):
+                    location=", ".join(x for x in [loc.get("city"),loc.get("region"),loc.get("country")] if x)
+                    country=loc.get("country") or ""
+                else: location,country=str(loc),""
+                if country and country.lower() not in ("united states","united states of america","usa","us"): continue
+                if not country and not is_us_location(location): continue
+                if not SOFTWARE_TERMS.search(title): continue
+                pid=item.get("id") or item.get("uuid")
+                detail={}
+                if pid:
+                    try: detail=get_json(f"{base}/{pid}")
+                    except Exception as detail_exc: print(f"SmartRecruiters {board}/{pid}: detail unavailable — {detail_exc}")
+                date_value=detail.get("releasedDate") or item.get("releasedDate") or detail.get("createdOn") or item.get("createdOn")
+                apply_url=detail.get("applyUrl") or item.get("applyUrl") or (f"https://jobs.smartrecruiters.com/{board}/{pid}" if pid else "")
+                sections=((detail.get("jobAd") or {}).get("sections") or {})
+                desc=" ".join((section.get("text") or section.get("content") or "") for section in sections.values() if isinstance(section,dict)) if isinstance(sections,dict) else ""
+                results.append({
+                    "company_name":company_name,"job_title":title,
+                    "location_country":f"{location}, United States" if location else "United States",
+                    "work_mode":classify_mode(location),"application_url":apply_url,
+                    "job_description":clean_text(desc or detail.get("jobDescription"))[:1200] or "See the employer application page for the full job description.",
+                    "source_name":"SmartRecruiters (published date)","posted_at":date_value,
+                    "experience_level":"Not specified","sponsorship_status":"Not disclosed — check employer listing",
+                    "work_authorization":"Not verified — check employer listing"
+                })
+            offset+=len(items)
+            if offset>=int(payload.get("totalFound",offset)): break
+        BOARD_REPORT.append({"source":"SmartRecruiters","board":board,"status":"success","jobs":len(results)})
+        print(f"SmartRecruiters {board}: collected {len(results)} matching US software jobs.")
+    except Exception as exc:
+        BOARD_REPORT.append({"source":"SmartRecruiters","board":board,"status":"failed","jobs":0,"error":str(exc)})
+        print(f"SmartRecruiters {board}: FAILED — {exc}")
+    return results
+
+
+def bamboohr_source_health(board, company_name):
+    try:
+        payload=get_json(f"https://{board}.bamboohr.com/careers/list")
+        items=payload.get("result",[]) if isinstance(payload,dict) else []
+        BOARD_REPORT.append({"source":"BambooHR","board":board,"status":"success","jobs":0})
+        print(f"BambooHR {board}: reachable ({len(items)} listings); not published because this feed lacks reliable posting dates and our feed enforces 14-day freshness.")
+    except Exception as exc:
+        BOARD_REPORT.append({"source":"BambooHR","board":board,"status":"failed","jobs":0,"error":str(exc)})
+        print(f"BambooHR {board}: FAILED — {exc}")
+
+
 def normalize_posted_at(value):
     if not value:
         return None
@@ -410,7 +552,13 @@ def main():
     for board in GREENHOUSE_BOARDS:
         collected.extend(greenhouse_jobs(board))
     for board in LEVER_BOARDS:
-        collected.extend(lever_jobs(board))
+        collected.extend(lever_company_jobs(board))
+    for board, company_name in WORKABLE_BOARDS.items():
+        collected.extend(workable_jobs(board, company_name))
+    for board, company_name in SMARTRECRUITERS_BOARDS.items():
+        collected.extend(smartrecruiters_jobs(board, company_name))
+    for board, company_name in BAMBOOHR_BOARDS.items():
+        bamboohr_source_health(board, company_name)
     for board, company_name in ASHBY_BOARDS.items():
         collected.extend(ashby_jobs(board, company_name))
 
