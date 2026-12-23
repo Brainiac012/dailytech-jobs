@@ -198,7 +198,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       <div style={navCaption}>WORKSPACE</div>
       {navigation.slice(0,5).map(item=><button key={item.id} onClick={()=>router.push(item.id === "find-jobs" ? "/jobs" : item.id === "saved-jobs" ? "/saved-jobs" : item.id === "find-jobs" ? "/jobs" : "/" + item.id)} style={navButton(activeSection===item.id)}><span style={navIcon}>{item.symbol}</span>{item.label}{item.id==="saved-jobs" && <span style={navCount}>{savedJobUrls.length}</span>}</button>)}
       <div style={navCaption}>ACCOUNT</div>
-      {navigation.slice(5).map(item=><button key={item.id} onClick={()=>setActiveSection(item.id)} style={navButton(activeSection===item.id)}><span style={navIcon}>{item.symbol}</span>{item.label}</button>)}
+      {navigation.slice(5).map(item=><button key={item.id} onClick={()=>router.push("/" + item.id)} style={navButton(activeSection===item.id)}><span style={navIcon}>{item.symbol}</span>{item.label}</button>)}
       <div style={sidebarFooter}><div style={avatar}>{(email[0]||"M").toUpperCase()}</div><div style={{minWidth:0,flex:1}}><strong style={{fontSize:11,display:"block",overflow:"hidden",textOverflow:"ellipsis"}}>{email}</strong><span style={sidebarSub}>{role==="admin"?"Administrator":"Member"}</span></div><button title="Sign out" style={logoutButton} onClick={signOut}>↗</button></div>
     </aside>
     <section style={workspace}>
@@ -209,7 +209,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <div style={statCard}><strong style={statNumber}>{savedJobUrls.length.toLocaleString()}</strong><span style={muted}>Saved jobs</span></div>
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
           <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in last 7 days</span></div>
-        </div><section style={{...panel,maxWidth:"none",marginTop:22}}><h3 style={{marginTop:0}}>Latest opportunities</h3>{jobAnalytics.latestJobs.slice(0,3).map(job=><div key={job.application_url} style={memberRow}><div><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>Browse jobs</button></div>)}<button style={button} onClick={()=>setActiveSection("find-jobs")}>Explore all jobs</button></section></>}
+        </div><section style={{...panel,maxWidth:"none",marginTop:22}}><h3 style={{marginTop:0}}>Latest opportunities</h3>{jobAnalytics.latestJobs.slice(0,3).map(job=><div key={job.application_url} style={memberRow}><div><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>Browse jobs</button></div>)}<button style={button} onClick={()=>router.push("/jobs")}>Explore all jobs</button></section></>}
 
       <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
       <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
