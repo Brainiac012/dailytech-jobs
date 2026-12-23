@@ -257,7 +257,7 @@ def lever_jobs(board):
 
 def clean_text(value):
     value = re.sub(r"<[^>]+>", " ", str(value or ""))
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def lever_company_jobs(board):
