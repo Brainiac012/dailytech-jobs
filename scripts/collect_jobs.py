@@ -27,7 +27,8 @@ ASHBY_BOARDS = {
     "notion": "Notion",
     "linear": "Linear",
     "ramp": "Ramp",
-    "openai": "OpenAI"
+    "openai": "OpenAI",
+    "Perplexity": "Perplexity"
 }
 
 US_MARKERS = [
@@ -89,6 +90,7 @@ def greenhouse_jobs(board):
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
         })
+    print(f"Greenhouse {board}: collected {len(results)} matching US software jobs.")
     return results
 
 def ashby_jobs(board, company_name):
@@ -161,7 +163,63 @@ def lever_jobs(board):
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
         })
+    print(f"Lever {board}: collected {len(results)} matching US software jobs.")
     return results
+
+
+def normalize_posted_at(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def validate_collected_jobs(jobs):
+    now = datetime.now(timezone.utc)
+    valid = []
+    seen = set()
+    rejected = 0
+    undated = 0
+    future_dates = 0
+
+    for job in jobs:
+        title = str(job.get("job_title") or "").strip()
+        company = str(job.get("company_name") or "").strip()
+        url = str(job.get("application_url") or "").strip()
+        if not title or not company or not url.startswith(("https://", "http://")):
+            rejected += 1
+            continue
+        if url in seen:
+            continue
+        seen.add(url)
+
+        raw_date = job.get("posted_at")
+        normalized_date = normalize_posted_at(raw_date)
+        if raw_date and not normalized_date:
+            job["posted_at"] = None
+            undated += 1
+        elif normalized_date:
+            posted = datetime.fromisoformat(normalized_date)
+            if posted > now.replace(microsecond=0) + __import__("datetime").timedelta(days=1):
+                rejected += 1
+                future_dates += 1
+                continue
+            job["posted_at"] = normalized_date
+        else:
+            undated += 1
+        valid.append(job)
+
+    print(
+        f"Listing validation: {len(valid)} accepted; {rejected} rejected "
+        f"(including {future_dates} implausible future dates); {undated} without a usable posting date."
+    )
+    print("Freshness policy: source APIs are re-queried each run and return currently published postings; undated active postings are retained.")
+    return valid
 
 
 def sync_google_sheet(jobs):
@@ -229,13 +287,8 @@ def main():
     for board, company_name in ASHBY_BOARDS.items():
         collected.extend(ashby_jobs(board, company_name))
 
-    unique = {}
-    for job in collected:
-        url = job.get("application_url")
-        if url:
-            unique[url] = job
-
-    jobs = sorted(unique.values(), key=lambda x: x.get("posted_at") or "", reverse=True)
+    jobs = validate_collected_jobs(collected)
+    jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
     print(f"Collected {len(jobs)} US software job listings.")
     sync_google_sheet(jobs)
     sync_supabase(jobs)
