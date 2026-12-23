@@ -63,7 +63,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
 
   useEffect(() => {
     let active = true;
-    let jobsRefreshTimer: number | null = null;
+    let jobsRefreshTimer: ReturnType<typeof setInterval> | null = null;
     async function load() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.replace("/login"); return; }
@@ -82,7 +82,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         if (error) setNotice("We couldn't load the job listings: " + error.message);
         else { setJobs((data || []) as Job[]); setLastJobsRefresh(new Date()); }
         // Refresh the live job list every five minutes while the member keeps the site open.
-        jobsRefreshTimer = window.setInterval(async () => {
+        jobsRefreshTimer = setInterval(async () => {
           const { data: refreshedJobs, error: refreshError } = await supabase
             .from("jobs").select("*").order("posted_at", { ascending: false });
           if (active && !refreshError) { setJobs((refreshedJobs || []) as Job[]); setLastJobsRefresh(new Date()); }
@@ -113,7 +113,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     load();
     return () => {
       active = false;
-      if (jobsRefreshTimer) window.clearInterval(jobsRefreshTimer);
+      if (jobsRefreshTimer) clearInterval(jobsRefreshTimer);
     };
   }, [router]);
 
