@@ -63,7 +63,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
 
   useEffect(() => {
     let active = true;
-    let jobsRefreshTimer: ReturnType<typeof setInterval> | null = null;
+    let jobsRefreshTimer: number | null = null;
     async function load() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.replace("/login"); return; }
