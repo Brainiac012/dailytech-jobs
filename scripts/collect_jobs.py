@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "public" / "jobs.json"
 TIMEOUT = 25
+BOARD_REPORT = []
 
 # Public ATS board endpoints. Add more employer board slugs as they are verified.
 GREENHOUSE_BOARDS = [
@@ -85,7 +86,8 @@ def greenhouse_jobs(board):
     try:
         payload = get_json(url)
     except Exception as exc:
-        print(f"Greenhouse {board}: {exc}")
+        BOARD_REPORT.append({"source": "Greenhouse", "board": board, "status": "failed", "jobs": 0, "error": str(exc)})
+        print(f"Greenhouse {board}: FAILED — {exc}")
         return []
     results = []
     for item in payload.get("jobs", []):
@@ -108,6 +110,7 @@ def greenhouse_jobs(board):
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
         })
+    BOARD_REPORT.append({"source": "Greenhouse", "board": board, "status": "success", "jobs": len(results)})
     print(f"Greenhouse {board}: collected {len(results)} matching US software jobs.")
     return results
 
@@ -116,7 +119,8 @@ def ashby_jobs(board, company_name):
     try:
         payload = get_json(url)
     except Exception as exc:
-        print(f"Ashby {board}: {exc}")
+        BOARD_REPORT.append({"source": "Ashby", "board": board, "status": "failed", "jobs": 0, "error": str(exc)})
+        print(f"Ashby {board}: FAILED — {exc}")
         return []
     results = []
     for item in payload.get("jobs", []):
@@ -148,6 +152,7 @@ def ashby_jobs(board, company_name):
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
         })
+    BOARD_REPORT.append({"source": "Ashby", "board": board, "status": "success", "jobs": len(results)})
     print(f"Ashby {board}: collected {len(results)} matching US software jobs.")
     return results
 
@@ -157,7 +162,8 @@ def lever_jobs(board):
     try:
         payload = get_json(url)
     except Exception as exc:
-        print(f"Lever {board}: {exc}")
+        BOARD_REPORT.append({"source": "Lever", "board": board, "status": "failed", "jobs": 0, "error": str(exc)})
+        print(f"Lever {board}: FAILED — {exc}")
         return []
     results = []
     for item in payload if isinstance(payload, list) else []:
@@ -181,6 +187,7 @@ def lever_jobs(board):
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
         })
+    BOARD_REPORT.append({"source": "Lever", "board": board, "status": "success", "jobs": len(results)})
     print(f"Lever {board}: collected {len(results)} matching US software jobs.")
     return results
 
@@ -360,6 +367,16 @@ def main():
     jobs = filter_recent_jobs(jobs, days=14)
     jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
     print(f"Collected {len(jobs)} US software job listings.")
+    successful = [item for item in BOARD_REPORT if item["status"] == "success"]
+    failed = [item for item in BOARD_REPORT if item["status"] == "failed"]
+    print("\n========== COMPANY SOURCE HEALTH ==========")
+    print(f"Configured boards checked: {len(BOARD_REPORT)}")
+    print(f"Responded successfully: {len(successful)}")
+    print(f"Failed to respond: {len(failed)}")
+    print(f"Matching jobs collected from successful boards: {sum(item['jobs'] for item in successful)}")
+    for item in failed:
+        print(f"FAILED SOURCE: {item['source']} / {item['board']} — {item['error']}")
+    print("========== END SOURCE HEALTH ==========\n")
     sync_google_sheet(jobs)
     sync_supabase(jobs)
     prune_supabase_jobs(days=14)
