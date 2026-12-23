@@ -2,6 +2,7 @@ import json
 import os
 import re
 import urllib.request
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -327,7 +328,7 @@ def prune_supabase_jobs(days=14):
     }
 
     for filter_value, label in ((f"lt.{cutoff}", "older than 14 days"), ("is.null", "without a posting date")):
-        endpoint = f"{project_url}/rest/v1/jobs?posted_at={filter_value}"
+        endpoint = f"{project_url}/rest/v1/jobs?posted_at={quote(filter_value, safe='.')}"
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
