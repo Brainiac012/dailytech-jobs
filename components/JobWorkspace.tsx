@@ -277,12 +277,44 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     <section style={workspace}>
       <header style={workspaceHeader}><div><div style={muted}>MEMBERS-ONLY US SOFTWARE OPPORTUNITIES</div><h1 style={{fontSize:24,margin:"5px 0"}}>{navigation.find(item=>item.id===activeSection)?.label}</h1></div><span style={muted}>Daily updates · United States opportunities</span></header>
       <div style={workspaceContent}>
-        {activeSection==="dashboard" && <><p style={eyebrow}>YOUR WORKSPACE</p><h2 style={{fontSize:30,margin:"8px 0"}}>Welcome back.</h2><p style={muted}>Your job search workspace at a glance.</p><div style={statsGrid}>
-          <div style={statCard}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Available jobs</span></div>
-          <div style={statCard}><strong style={statNumber}>{savedJobUrls.length.toLocaleString()}</strong><span style={muted}>Saved jobs</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in last 7 days</span></div>
-        </div><section style={{...panel,maxWidth:"none",marginTop:22}}><h3 style={{marginTop:0}}>Latest opportunities</h3>{jobAnalytics.latestJobs.slice(0,3).map(job=><div key={job.application_url} style={memberRow}><div><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>Browse jobs</button></div>)}<button style={button} onClick={()=>router.push("/jobs")}>Explore all jobs</button></section></>}
+        {activeSection==="dashboard" && <>
+          <section style={{background:"linear-gradient(120deg,#101b35 0%,#1d3975 58%,#315ede 100%)",borderRadius:20,padding:"30px 32px",color:"#fff",display:"flex",justifyContent:"space-between",alignItems:"center",gap:24,flexWrap:"wrap",boxShadow:"0 14px 34px rgba(25,55,115,.16)"}}>
+            <div style={{maxWidth:560}}>
+              <div style={{fontSize:11,fontWeight:800,letterSpacing:1.6,color:"#b9ccff"}}>DAILYTECH JOBS · OVERVIEW</div>
+              <h2 style={{fontSize:32,lineHeight:1.15,margin:"12px 0 9px",color:"#fff"}}>Welcome back.</h2>
+              <p style={{fontSize:14,lineHeight:1.7,color:"#e0e9ff",margin:"0 0 20px"}}>Your next opportunity starts here. Explore fresh US software roles, keep track of promising jobs, and stay focused on your career goals.</p>
+              <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                <button style={{...button,background:"#fff",color:"#19336b",border:"1px solid #fff"}} onClick={()=>router.push("/jobs")}>Explore jobs ↗</button>
+                <button style={{...buttonSecondary,background:"rgba(255,255,255,.1)",color:"#fff",border:"1px solid rgba(255,255,255,.35)"}} onClick={()=>router.push("/saved-jobs")}>View saved jobs</button>
+              </div>
+            </div>
+            <div style={{minWidth:160,padding:18,borderRadius:16,background:"rgba(255,255,255,.10)",border:"1px solid rgba(255,255,255,.18)"}}>
+              <div style={{fontSize:11,color:"#c7d7ff",fontWeight:700,letterSpacing:1}}>NEW THIS WEEK</div>
+              <div style={{fontSize:42,fontWeight:800,letterSpacing:-1,margin:"5px 0"}}>{jobAnalytics.recentCount.toLocaleString()}</div>
+              <div style={{fontSize:12,color:"#e0e9ff"}}>recent opportunities</div>
+            </div>
+          </section>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"end",gap:12,flexWrap:"wrap",margin:"26px 0 13px"}}>
+            <div><div style={eyebrow}>YOUR ACTIVITY</div><h3 style={{fontSize:19,margin:"5px 0 0"}}>Workspace at a glance</h3></div>
+            <span style={{fontSize:12,color:"#77839a"}}>Updated from the live job board</span>
+          </div>
+          <div style={statsGrid}>
+            <div style={{...statCard,borderTop:"3px solid #315ede"}}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Available jobs</span></div>
+            <div style={{...statCard,borderTop:"3px solid #16a078"}}><strong style={statNumber}>{savedJobUrls.length.toLocaleString()}</strong><span style={muted}>Saved jobs</span></div>
+            <div style={{...statCard,borderTop:"3px solid #8b5cf6"}}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
+            <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>Posted today</span></div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"minmax(0,1.5fr) minmax(240px,1fr)",gap:18,marginTop:22}}>
+            <section style={{...panel,maxWidth:"none",margin:0}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:12}}><div><div style={eyebrow}>FRESH OPPORTUNITIES</div><h3 style={{margin:"5px 0 0",fontSize:18}}>Latest jobs</h3></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>View all</button></div>
+              {jobAnalytics.latestJobs.length===0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.slice(0,4).map(job=><div key={job.application_url} style={{...memberRow,padding:"13px 0"}}><div style={{minWidth:0,flex:1}}><strong style={{fontSize:13}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {job.location_country || "United States"}</div></div><span style={{fontSize:11,color:"#315ede",fontWeight:700,whiteSpace:"nowrap"}}>{formatPostedAt(job.posted_at)}</span></div>)}
+            </section>
+            <section style={{...panel,maxWidth:"none",margin:0}}>
+              <div style={eyebrow}>QUICK ACCESS</div><h3 style={{margin:"5px 0 14px",fontSize:18}}>Your workspace</h3>
+              {[{label:"Find opportunities",detail:"Search and filter all jobs",path:"/jobs",symbol:"⌕"},{label:"Saved jobs",detail:savedJobUrls.length+" jobs bookmarked",path:"/saved-jobs",symbol:"♡"},{label:"Job alerts",detail:alerts.length+" alerts configured",path:"/alerts",symbol:"♧"}].map(item=><button key={item.path} onClick={()=>router.push(item.path)} style={{width:"100%",display:"flex",alignItems:"center",gap:12,textAlign:"left",padding:"13px 0",border:0,borderBottom:"1px solid #edf0f5",background:"transparent",cursor:"pointer",color:"#1c2940"}}><span style={{width:34,height:34,borderRadius:10,display:"grid",placeItems:"center",background:"#eef3ff",color:"#315ede",fontSize:18}}>{item.symbol}</span><span style={{flex:1}}><strong style={{display:"block",fontSize:13}}>{item.label}</strong><span style={{fontSize:11,color:"#77839a"}}>{item.detail}</span></span><span style={{color:"#8792a6"}}>›</span></button>)}
+            </section>
+          </div>
+        </>}
 
       {(activeSection==="find-jobs" || activeSection==="saved-jobs") && <>
         <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
