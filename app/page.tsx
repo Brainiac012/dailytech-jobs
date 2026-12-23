@@ -220,9 +220,16 @@ export default function Home() {
           <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
         </div>
       </div>
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><p style={eyebrow}>{job.company_name}</p><h2 style={{fontSize:19,margin:"5px 0 9px"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
     </section>
   </main>;
+}
+
+function isNewToday(value: string | null) {
+  if (!value) return false;
+  const timestamp = new Date(value).getTime();
+  const elapsed = Date.now() - timestamp;
+  return Number.isFinite(timestamp) && elapsed >= 0 && elapsed < 24 * 60 * 60 * 1000;
 }
 
 function formatPostedAt(value: string | null) {
@@ -255,6 +262,7 @@ const memberRow: React.CSSProperties = {display:"flex",justifyContent:"space-bet
 const statsGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12,marginTop:18};
 const statCard: React.CSSProperties = {background:"#f5f7fc",borderRadius:10,padding:16,display:"flex",flexDirection:"column",gap:5};
 const statNumber: React.CSSProperties = {fontSize:27,color:"#14213d"};
+const newTodayBadge: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:800,letterSpacing:0.7,color:"#176b45",background:"#e7f7ee",border:"1px solid #bce8ce",padding:"5px 8px",borderRadius:20};
 const statusPill: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:700,letterSpacing:1,color:"#315ede",background:"#edf2ff",padding:"4px 7px",borderRadius:5,marginTop:7};
 const buttonDanger: React.CSSProperties = {background:"#fff5f5",color:"#c0392b",border:"1px solid #f1cccc",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
 const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #dfe5ef",borderRadius:9,fontSize:14,boxSizing:"border-box"};
