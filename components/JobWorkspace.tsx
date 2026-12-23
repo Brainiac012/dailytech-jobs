@@ -346,7 +346,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     {id:"find-jobs",label:"Find Jobs",symbol:"⌕"},
     {id:"saved-jobs",label:"Saved Jobs",symbol:"♡"},
     {id:"alerts",label:"Job Alerts",symbol:"♧"},
-    {id:"applications",label:"Application Tracker",symbol:"▤"},
+    {id:"applications",label:"Bid Management",symbol:"▤"},
     {id:"profile",label:"My Profile",symbol:"○"},
     {id:"settings",label:"Settings",symbol:"⚙"},
     {id:"job-quality",label:"Job Quality Monitor",symbol:"✓"},
@@ -603,7 +603,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </div>)}
         </section>
       </>}
-      {activeSection==="applications" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>APPLICATION MANAGEMENT</p><h2>Application Tracker</h2><p style={muted}>Track applications, interviews, rejections and offers here. This page will be built as a separate feature.</p></section>}
+      {activeSection==="applications" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>BIDDER WORKSPACE</p><h2>Bid Management</h2><p style={muted}>Manage client opportunities, proposals, bid deadlines and outcomes in one place. The secure bid database has been prepared; the interactive workspace is the next build step.</p></section>}
       {activeSection==="profile" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>YOUR ACCOUNT</p><h2>My Profile</h2><p style={muted}>Signed in as {email}.</p></section>}
       {activeSection==="settings" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PREFERENCES</p><h2>Settings</h2><p style={muted}>Account and notification preferences will be managed here.</p></section>}
       </div>
