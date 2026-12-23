@@ -2,7 +2,7 @@ import json
 import os
 import re
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +28,15 @@ ASHBY_BOARDS = {
     "linear": "Linear",
     "ramp": "Ramp",
     "openai": "OpenAI",
-    "Perplexity": "Perplexity"
+    "Perplexity": "Perplexity",
+    "ashby": "Ashby",
+    "discern": "Discern",
+    "clera": "Clera",
+    "latitude-global": "Latitude",
+    "plane": "Plane",
+    "originhq": "Origin",
+    "vesta": "Vesta",
+    "curri": "Curri"
 }
 
 US_MARKERS = [
@@ -205,7 +213,7 @@ def validate_collected_jobs(jobs):
             undated += 1
         elif normalized_date:
             posted = datetime.fromisoformat(normalized_date)
-            if posted > now.replace(microsecond=0) + __import__("datetime").timedelta(days=1):
+            if posted > now.replace(microsecond=0) + timedelta(days=1):
                 rejected += 1
                 future_dates += 1
                 continue
