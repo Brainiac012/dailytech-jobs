@@ -11,9 +11,15 @@ TIMEOUT = 25
 
 # Public ATS board endpoints. Add more employer board slugs as they are verified.
 GREENHOUSE_BOARDS = [
+    # Existing boards
     "stripe", "airbnb", "cloudflare", "datadog", "figma", "mongodb",
     "coinbase", "duolingo", "reddit", "roblox", "asana", "dropbox",
-    "hubspot", "plaid", "ramp", "brex", "webflow", "twilio"
+    "hubspot", "plaid", "ramp", "brex", "webflow", "twilio",
+    # Additional technology, AI, fintech and SaaS companies
+    "anthropic", "notion", "linear", "vercel", "pinterest", "instacart",
+    "doordash", "robinhood", "loom", "moderntreasury", "rippling",
+    "gusto", "mercury", "replit", "cursor", "perplexity", "elevenlabs",
+    "huggingface", "openai", "anysphere"
 ]
 LEVER_BOARDS = [
     "netlify", "sourcegraph", "1password", "affirm", "retool",
