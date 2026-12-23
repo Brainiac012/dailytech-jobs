@@ -11,20 +11,24 @@ TIMEOUT = 25
 
 # Public ATS board endpoints. Add more employer board slugs as they are verified.
 GREENHOUSE_BOARDS = [
-    # Existing boards
+    # Verified against the latest successful collection run
     "stripe", "airbnb", "cloudflare", "datadog", "figma", "mongodb",
     "coinbase", "duolingo", "reddit", "roblox", "asana", "dropbox",
-    "hubspot", "plaid", "ramp", "brex", "webflow", "twilio",
-    # Additional technology, AI, fintech and SaaS companies
-    "anthropic", "notion", "linear", "vercel", "pinterest", "instacart",
-    "doordash", "robinhood", "loom", "moderntreasury", "rippling",
-    "gusto", "mercury", "replit", "cursor", "perplexity", "elevenlabs",
-    "huggingface", "openai", "anysphere"
+    "ramp", "brex", "webflow", "twilio", "anthropic", "pinterest",
+    "instacart", "robinhood", "gusto", "mercury"
 ]
-LEVER_BOARDS = [
-    "netlify", "sourcegraph", "1password", "affirm", "retool",
-    "postman", "verkada", "flexport", "calendly"
-]
+
+# Lever slugs previously configured all returned HTTP 404; re-add only
+# after confirming each company's current public Lever board URL.
+LEVER_BOARDS = []
+
+# Ashby public Job Postings API. These board names have working public feeds.
+ASHBY_BOARDS = {
+    "notion": "Notion",
+    "linear": "Linear",
+    "ramp": "Ramp",
+    "openai": "OpenAI"
+}
 
 US_MARKERS = [
     "united states", "u.s.", "usa", "remote - us", "remote, us",
@@ -86,6 +90,47 @@ def greenhouse_jobs(board):
             "work_authorization": "Not verified — check employer listing"
         })
     return results
+
+def ashby_jobs(board, company_name):
+    url = f"https://api.ashbyhq.com/posting-api/job-board/{board}"
+    try:
+        payload = get_json(url)
+    except Exception as exc:
+        print(f"Ashby {board}: {exc}")
+        return []
+    results = []
+    for item in payload.get("jobs", []):
+        if item.get("isListed") is False:
+            continue
+        title = item.get("title", "")
+        address = ((item.get("address") or {}).get("postalAddress") or {})
+        country = address.get("addressCountry", "")
+        location = item.get("location", "")
+        if country:
+            if country.lower() not in ("united states", "united states of america", "usa", "us"):
+                continue
+        elif not is_us_location(location):
+            continue
+        if not SOFTWARE_TERMS.search(title):
+            continue
+        description = item.get("descriptionPlain", "") or ""
+        workplace = item.get("workplaceType", "")
+        results.append({
+            "company_name": company_name,
+            "job_title": title,
+            "location_country": f"{location}, United States" if location else "United States",
+            "work_mode": classify_mode(location, workplace),
+            "application_url": item.get("applyUrl") or item.get("jobUrl", ""),
+            "job_description": re.sub(r"\\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
+            "source_name": "Ashby",
+            "posted_at": item.get("publishedAt"),
+            "experience_level": "Not specified",
+            "sponsorship_status": "Not disclosed — check employer listing",
+            "work_authorization": "Not verified — check employer listing"
+        })
+    print(f"Ashby {board}: collected {len(results)} matching US software jobs.")
+    return results
+
 
 def lever_jobs(board):
     url = f"https://api.lever.co/v0/postings/{board}?mode=json"
@@ -181,6 +226,8 @@ def main():
         collected.extend(greenhouse_jobs(board))
     for board in LEVER_BOARDS:
         collected.extend(lever_jobs(board))
+    for board, company_name in ASHBY_BOARDS.items():
+        collected.extend(ashby_jobs(board, company_name))
 
     unique = {}
     for job in collected:
