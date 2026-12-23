@@ -22,7 +22,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
-  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);
+  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);\n  const [expandedDescriptionUrls, setExpandedDescriptionUrls] = useState<string[]>([]);
   const [showSelectionReview, setShowSelectionReview] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [alerts, setAlerts] = useState<JobAlert[]>([]);
@@ -487,7 +487,29 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </div>}
         </>}
       </section>}
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : visibleJobs.map(job => <article key={job.application_url} style={{...jobCard,border:selectedJobUrls.includes(job.application_url)?"2px solid #315ede":jobCard.border}}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div style={{display:"flex",gap:12,alignItems:"flex-start"}}>{role === "admin" && <input aria-label={"Select " + job.job_title + " at " + job.company_name} type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={()=>toggleJobSelection(job.application_url)} style={{width:17,height:17,marginTop:5,accentColor:"#315ede"}}/>}<div><div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}><p style={{...eyebrow,margin:0}}>{job.company_name}</p>{isNewToday(job.posted_at, job.source_name) && <span style={newTodayBadge}>NEW TODAY</span>}</div><h2 style={{fontSize:19,margin:"9px 0"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatJobDate(job.posted_at, job.source_name)}</p></div></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><button style={savedJobUrls.includes(job.application_url) ? buttonSecondary : button} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save job"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : <div style={{...jobTableWrap, maxWidth:"none"}}>
+        <table style={jobTable}>
+          <thead><tr>
+            {role === "admin" && <th style={jobTh}><input aria-label="Select all visible jobs" type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} /></th>}
+            <th style={jobTh}>Company</th><th style={jobTh}>Job title & description</th><th style={jobTh}>Location</th><th style={jobTh}>Work mode</th><th style={jobTh}>Date</th><th style={jobTh}>Experience</th><th style={jobTh}>Actions</th>
+          </tr></thead>
+          <tbody>{visibleJobs.map(job => {
+            const expanded = expandedDescriptionUrls.includes(job.application_url);
+            const description = (job.job_description || "Visit the employer website for the full description.").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+            const shortDescription = description.length > 115 ? description.slice(0, 115).trimEnd() + "…" : description;
+            return <tr key={job.application_url} style={{background:selectedJobUrls.includes(job.application_url)?"#f1f5ff":"#fff"}}>
+              {role === "admin" && <td style={jobTd}><input aria-label={"Select " + job.job_title + " at " + job.company_name} type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={()=>toggleJobSelection(job.application_url)} /></td>}
+              <td style={jobTd}><strong>{job.company_name}</strong>{isNewToday(job.posted_at, job.source_name) && <span style={{...newTodayBadge,display:"block",width:"fit-content",marginTop:5}}>NEW TODAY</span>}</td>
+              <td style={{...jobTd,minWidth:260,maxWidth:390}}><strong style={{color:"#14213d"}}>{job.job_title}</strong><div style={{fontSize:11,color:"#7c879b",lineHeight:1.45,marginTop:4,overflowWrap:"anywhere"}}>{expanded ? description : shortDescription}{description.length > 115 && <button type="button" onClick={()=>setExpandedDescriptionUrls(current=>expanded?current.filter(url=>url!==job.application_url):[...current,job.application_url])} style={descriptionToggle}>{expanded ? " Show less" : " More"}</button>}</div></td>
+              <td style={jobTd}>{job.location_country || "United States"}</td>
+              <td style={jobTd}>{job.work_mode || "—"}</td>
+              <td style={{...jobTd,whiteSpace:"nowrap"}}>{formatJobDate(job.posted_at, job.source_name)}</td>
+              <td style={jobTd}>{job.experience_level || "—"}</td>
+              <td style={jobTd}><div style={{display:"flex",gap:6,alignItems:"center",whiteSpace:"nowrap"}}><button style={compactSaveButton} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={compactApplyLink}>Apply ↗</a></div></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
 
       </>}
       {activeSection==="alerts" && <>
@@ -589,5 +611,5 @@ const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #
 const filterGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:12,marginTop:16};
 const filterLabel: React.CSSProperties = {display:"flex",flexDirection:"column",gap:6,fontSize:12,fontWeight:700,color:"#59657b"};
 const filterSelect: React.CSSProperties = {width:"100%",padding:12,border:"1px solid #dfe5ef",borderRadius:8,fontSize:13,background:"#fff",color:"#14213d"};
-const jobCard: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:13,padding:22,marginBottom:12};
+const jobCard: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:13,padding:22,marginBottom:12};\nconst jobTableWrap: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:10,overflowX:"auto",marginBottom:18};\nconst jobTable: React.CSSProperties = {width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left",minWidth:1000};\nconst jobTh: React.CSSProperties = {padding:"11px 10px",background:"#f5f7fc",color:"#59657b",fontSize:10,textTransform:"uppercase",letterSpacing:".5px",borderBottom:"1px solid #e4e9f2",whiteSpace:"nowrap"};\nconst jobTd: React.CSSProperties = {padding:"10px",borderBottom:"1px solid #edf0f5",verticalAlign:"middle",color:"#59657b",lineHeight:1.4};\nconst descriptionToggle: React.CSSProperties = {border:0,background:"transparent",color:"#315ede",fontWeight:700,fontSize:11,cursor:"pointer",padding:0};\nconst compactSaveButton: React.CSSProperties = {background:"#fff",color:"#315ede",border:"1px solid #d9e1f1",borderRadius:6,padding:"6px 8px",fontWeight:700,fontSize:10,cursor:"pointer",whiteSpace:"nowrap"};\nconst compactApplyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"7px 9px",borderRadius:6,fontSize:10,fontWeight:700,whiteSpace:"nowrap"};
 const applyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"11px 15px",borderRadius:8,fontSize:12,fontWeight:700,height:"fit-content"};
