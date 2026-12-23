@@ -67,7 +67,38 @@ ASHBY_BOARDS = {
     "vanta": "Vanta",
     "1password": "1Password",
     "airwallex": "Airwallex",
-    "lemonade": "Lemonade"
+    "lemonade": "Lemonade",
+    # Expanded Ashby sources from independently maintained, recently checked public-board directories.
+    # Every board is still checked by our own collector; failed endpoints appear in source health.
+    "cursor": "Cursor",
+    "baseten": "Baseten",
+    "fireworks": "Fireworks AI",
+    "deepgram": "Deepgram",
+    "langchain": "LangChain",
+    "llamaindex": "LlamaIndex",
+    "suno": "Suno",
+    "pika": "Pika",
+    "cartesia": "Cartesia",
+    "tavus": "Tavus",
+    "crusoe": "Crusoe",
+    "cerebras": "Cerebras",
+    "render": "Render",
+    "railway": "Railway",
+    "n8n": "n8n",
+    "miro": "Miro",
+    "substack": "Substack",
+    "sanity": "Sanity",
+    "gitbook": "GitBook",
+    "mintlify": "Mintlify",
+    "attio": "Attio",
+    "modern-treasury": "Modern Treasury",
+    "column": "Column",
+    "sardine": "Sardine",
+    "zip": "Zip",
+    "decagon": "Decagon",
+    "sierra": "Sierra",
+    "resend": "Resend",
+    "clickhouse": "ClickHouse"
 }
 
 US_MARKERS = [
