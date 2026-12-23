@@ -147,6 +147,32 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       .filter(job => job.posted_at)
       .sort((a, b) => new Date(b.posted_at as string).getTime() - new Date(a.posted_at as string).getTime())
       .slice(0, 5);
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayCount = jobs.filter(job => job.posted_at && new Date(job.posted_at).getTime() >= todayStart.getTime()).length;
+    const weeklyTrend = Array.from({ length: 7 }, (_, index) => {
+      const day = new Date();
+      day.setHours(0, 0, 0, 0);
+      day.setDate(day.getDate() - (6 - index));
+      const nextDay = new Date(day);
+      nextDay.setDate(nextDay.getDate() + 1);
+      return {
+        label: day.toLocaleDateString("en-US", { weekday: "short" }),
+        count: jobs.filter(job => {
+          if (!job.posted_at) return false;
+          const timestamp = new Date(job.posted_at).getTime();
+          return timestamp >= day.getTime() && timestamp < nextDay.getTime();
+        }).length,
+      };
+    });
+    const topCompanies = [...jobs.reduce((counts, job) => {
+      const name = job.company_name.trim();
+      if (name) counts.set(name, (counts.get(name) || 0) + 1);
+      return counts;
+    }, new Map<string, number>()).entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
     return {
       companies: new Set(jobs.map(job => job.company_name.trim().toLowerCase()).filter(Boolean)).size,
       remote: countMode("remote"),
@@ -156,6 +182,9 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         return mode.includes("on-site") || mode.includes("onsite") || mode.includes("on site");
       }).length,
       recentCount: recentJobs.length,
+      todayCount,
+      weeklyTrend,
+      topCompanies,
       latestJobs,
     };
   }, [jobs]);
@@ -259,20 +288,53 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
       {activeSection==="dashboard" && role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
         <p style={eyebrow}>PLATFORM OVERVIEW</p><h2 style={{marginTop:0}}>Job board analytics</h2>
+        <p style={muted}>A live snapshot of the opportunities currently available in DailyTech Jobs.</p>
         <div style={statsGrid}>
-          <div style={statCard}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Total jobs</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Companies hiring</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.remote.toLocaleString()}</strong><span style={muted}>Remote</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.hybrid.toLocaleString()}</strong><span style={muted}>Hybrid</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.onsite.toLocaleString()}</strong><span style={muted}>On-site</span></div>
-          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in last 7 days</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Available jobs</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>Posted today</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Posted in 7 days</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.remote.toLocaleString()}</strong><span style={muted}>Remote jobs</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.hybrid.toLocaleString()}</strong><span style={muted}>Hybrid jobs</span></div>
+          <div style={statCard}><strong style={statNumber}>{jobAnalytics.onsite.toLocaleString()}</strong><span style={muted}>On-site jobs</span></div>
           <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="approved").length.toLocaleString()}</strong><span style={muted}>Approved members</span></div>
         </div>
-        <h3 style={{marginTop:26}}>Recently posted jobs</h3>
-        {jobAnalytics.latestJobs.length === 0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.map(job => <div key={job.application_url} style={memberRow}>
-          <div style={{minWidth:210,flex:1}}><strong>{job.job_title}</strong><div style={muted}>{job.company_name}</div></div>
-          <span style={muted}>{new Date(job.posted_at as string).toLocaleDateString()}</span>
-        </div>)}
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,marginTop:24}}>
+          <div style={{background:"#f8faff",border:"1px solid #e8edf7",borderRadius:12,padding:18}}>
+            <h3 style={{margin:"0 0 5px",fontSize:16}}>Seven-day posting trend</h3>
+            <p style={muted}>Number of jobs by posting date.</p>
+            <div style={{display:"grid",gap:12,marginTop:18}}>
+              {jobAnalytics.weeklyTrend.map(day=><div key={day.label} style={{display:"grid",gridTemplateColumns:"34px 1fr 28px",gap:9,alignItems:"center"}}>
+                <span style={{fontSize:12,color:"#68758d"}}>{day.label}</span>
+                <div style={{height:10,background:"#e7ecf5",borderRadius:20,overflow:"hidden"}}>
+                  <div style={{height:"100%",width:(day.count / Math.max(1,...jobAnalytics.weeklyTrend.map(item=>item.count)) * 100)+"%",background:"#315ede",borderRadius:20}} />
+                </div>
+                <strong style={{fontSize:12,textAlign:"right"}}>{day.count}</strong>
+              </div>)}
+            </div>
+          </div>
+          <div style={{background:"#f8faff",border:"1px solid #e8edf7",borderRadius:12,padding:18}}>
+            <h3 style={{margin:"0 0 5px",fontSize:16}}>Work arrangement</h3>
+            <p style={muted}>Breakdown based on the work-mode data available.</p>
+            {[{label:"Remote",count:jobAnalytics.remote},{label:"Hybrid",count:jobAnalytics.hybrid},{label:"On-site",count:jobAnalytics.onsite}].map(item=><div key={item.label} style={{display:"flex",justifyContent:"space-between",padding:"11px 0",borderBottom:"1px solid #e8edf5"}}>
+              <span style={{fontSize:13,color:"#59657b"}}>{item.label}</span><strong>{item.count.toLocaleString()}</strong>
+            </div>)}
+          </div>
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18,marginTop:18}}>
+          <div style={{background:"#f8faff",border:"1px solid #e8edf7",borderRadius:12,padding:18}}>
+            <h3 style={{marginTop:0,fontSize:16}}>Top hiring companies</h3>
+            {jobAnalytics.topCompanies.length===0 ? <p style={muted}>No company data available.</p> : jobAnalytics.topCompanies.map((company,index)=><div key={company.name} style={{display:"flex",justifyContent:"space-between",gap:10,padding:"10px 0",borderBottom:"1px solid #e8edf5"}}>
+              <span style={{fontSize:13,color:"#59657b"}}>{index+1}. {company.name}</span><strong>{company.count}</strong>
+            </div>)}
+          </div>
+          <div style={{background:"#f8faff",border:"1px solid #e8edf7",borderRadius:12,padding:18}}>
+            <h3 style={{marginTop:0,fontSize:16}}>Recently posted jobs</h3>
+            {jobAnalytics.latestJobs.length === 0 ? <p style={muted}>No dated job postings are available yet.</p> : jobAnalytics.latestJobs.map(job => <div key={job.application_url} style={{padding:"10px 0",borderBottom:"1px solid #e8edf5"}}>
+              <strong style={{fontSize:13}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {new Date(job.posted_at as string).toLocaleDateString()}</div>
+            </div>)}
+          </div>
+        </div>
       </section>}
       {activeSection==="dashboard" && role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
         <p style={eyebrow}>ADMINISTRATION</p><h2 style={{marginTop:0}}>Member management</h2>
