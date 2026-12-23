@@ -27,6 +27,9 @@ export default function Home() {
   const [locationFilter, setLocationFilter] = useState("");
   const [sponsorshipFilter, setSponsorshipFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [dateFilter, setDateFilter] = useState("any");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
 
@@ -88,7 +91,22 @@ export default function Home() {
     const q = query.trim().toLowerCase();
     return jobs.filter(j => {
       const matchesQuery = !q || [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q);
+      const postedTime = j.posted_at ? new Date(j.posted_at).getTime() : NaN;
+      let matchesDate = true;
+      if (dateFilter !== "any") {
+        matchesDate = Number.isFinite(postedTime);
+        const now = Date.now();
+        if (dateFilter === "24h") matchesDate = matchesDate && postedTime >= now - 24 * 60 * 60 * 1000 && postedTime <= now;
+        if (dateFilter === "3d") matchesDate = matchesDate && postedTime >= now - 3 * 24 * 60 * 60 * 1000 && postedTime <= now;
+        if (dateFilter === "7d") matchesDate = matchesDate && postedTime >= now - 7 * 24 * 60 * 60 * 1000 && postedTime <= now;
+        if (dateFilter === "30d") matchesDate = matchesDate && postedTime >= now - 30 * 24 * 60 * 60 * 1000 && postedTime <= now;
+        if (dateFilter === "custom") {
+          if (dateFrom) matchesDate = matchesDate && postedTime >= new Date(dateFrom + "T00:00:00").getTime();
+          if (dateTo) matchesDate = matchesDate && postedTime < new Date(dateTo + "T00:00:00").getTime() + 24 * 60 * 60 * 1000;
+        }
+      }
       return matchesQuery
+        && matchesDate
         && (!companyFilter || j.company_name === companyFilter)
         && (!workModeFilter || (j.work_mode || "") === workModeFilter)
         && (!experienceFilter || (j.experience_level || "") === experienceFilter)
@@ -96,7 +114,7 @@ export default function Home() {
         && (!sponsorshipFilter || (j.sponsorship_status || "") === sponsorshipFilter)
         && (!categoryFilter || getCategory(j) === categoryFilter);
     });
-  }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter]);
+  }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter, dateFilter, dateFrom, dateTo]);
 
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
@@ -191,15 +209,39 @@ export default function Home() {
           <label style={filterLabel}>Experience level<select value={experienceFilter} onChange={e=>setExperienceFilter(e.target.value)} style={filterSelect}><option value="">All experience levels</option>{filterOptions.experience.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Location<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} style={filterSelect}><option value="">All locations</option>{filterOptions.locations.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Visa sponsorship<select value={sponsorshipFilter} onChange={e=>setSponsorshipFilter(e.target.value)} style={filterSelect}><option value="">Any sponsorship status</option>{filterOptions.sponsorship.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Date posted<select value={dateFilter} onChange={e=>setDateFilter(e.target.value)} style={filterSelect}><option value="any">Any time</option><option value="24h">Past 24 hours</option><option value="3d">Past 3 days</option><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option><option value="custom">Custom date range</option></select></label>
+          {dateFilter === "custom" && <>
+            <label style={filterLabel}>Posted from<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e=>setDateFrom(e.target.value)} style={filterSelect}/></label>
+            <label style={filterLabel}>Posted until<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e=>setDateTo(e.target.value)} style={filterSelect}/></label>
+          </>}
         </div>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
           <p style={muted}>{filtered.length.toLocaleString()} matching listings · {jobs.length.toLocaleString()} total</p>
-          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");}}>Clear all filters</button>
+          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
         </div>
       </div>
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><p style={eyebrow}>{job.company_name}</p><h2 style={{fontSize:19,margin:"5px 0 9px"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : filtered.map(job => <article key={job.application_url} style={jobCard}><div style={{display:"flex",justifyContent:"space-between",gap:15,flexWrap:"wrap"}}><div><p style={eyebrow}>{job.company_name}</p><h2 style={{fontSize:19,margin:"5px 0 9px"}}>{job.job_title}</h2><p style={muted}>{job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}{job.experience_level ? " · " + job.experience_level : ""}</p><p style={{fontSize:12,color:"#315ede",margin:"7px 0 0",fontWeight:700}}>{formatPostedAt(job.posted_at)}</p></div><a href={job.application_url} target="_blank" rel="noreferrer" style={applyLink}>Apply on employer site ↗</a></div><p style={{fontSize:14,lineHeight:1.65,color:"#59657b"}}>{job.job_description || "Visit the employer website for the full description."}</p>{job.sponsorship_status && <small style={muted}>{job.sponsorship_status}</small>}</article>)}
     </section>
   </main>;
+}
+
+function formatPostedAt(value: string | null) {
+  if (!value) return "Posting date unavailable";
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "Posting date unavailable";
+  const elapsed = Date.now() - timestamp;
+  if (elapsed < 0) return "Recently posted";
+  if (elapsed < 60 * 60 * 1000) {
+    const minutes = Math.max(1, Math.floor(elapsed / 60000));
+    return "Posted " + minutes + " minute" + (minutes === 1 ? "" : "s") + " ago";
+  }
+  if (elapsed < 24 * 60 * 60 * 1000) {
+    const hours = Math.floor(elapsed / (60 * 60 * 1000));
+    return "Posted " + hours + " hour" + (hours === 1 ? "" : "s") + " ago";
+  }
+  const days = Math.floor(elapsed / (24 * 60 * 60 * 1000));
+  if (days < 30) return "Posted " + days + " day" + (days === 1 ? "" : "s") + " ago";
+  return "Posted on " + new Date(timestamp).toLocaleDateString();
 }
 
 const page: React.CSSProperties = {minHeight:"100vh",background:"#f5f7fc",display:"grid",placeItems:"center",padding:22,fontFamily:"Arial,sans-serif",color:"#14213d"};
