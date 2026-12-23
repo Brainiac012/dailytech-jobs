@@ -51,6 +51,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
 
   useEffect(() => {
     let active = true;
+    let jobsRefreshTimer: ReturnType<typeof setInterval> | null = null;
     async function load() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.replace("/login"); return; }
@@ -68,6 +69,12 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         if (!active) return;
         if (error) setNotice("We couldn't load the job listings: " + error.message);
         else setJobs((data || []) as Job[]);
+        // Refresh the live job list every five minutes while the member keeps the site open.
+        jobsRefreshTimer = window.setInterval(async () => {
+          const { data: refreshedJobs, error: refreshError } = await supabase
+            .from("jobs").select("*").order("posted_at", { ascending: false });
+          if (active && !refreshError) setJobs((refreshedJobs || []) as Job[]);
+        }, 5 * 60 * 1000);
         const { data: savedData, error: savedError } = await supabase.from("saved_jobs")
           .select("application_url").eq("user_id", session.user.id);
         if (!active) return;
@@ -88,7 +95,10 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       setLoading(false);
     }
     load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (jobsRefreshTimer) window.clearInterval(jobsRefreshTimer);
+    };
   }, [router]);
 
   const categories = ["Frontend", "Backend", "Full Stack", "Mobile", "DevOps / Cloud", "Data / AI", "QA / Testing", "Security", "Design", "Other"];
