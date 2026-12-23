@@ -12,7 +12,7 @@ type Job = {
 };
 type JobAlert = { id: string; alert_name: string; keywords: string; location: string | null; work_mode: string | null; frequency: "daily" | "weekly"; is_active: boolean; };
 type Profile = { id: string; email: string; full_name: string | null; role: string; approval_status: string; created_at: string };
-type Section = "dashboard" | "find-jobs" | "saved-jobs" | "alerts" | "applications" | "profile" | "settings";
+type Section = "dashboard" | "find-jobs" | "saved-jobs" | "alerts" | "applications" | "profile" | "settings" | "job-quality";
 
 export default function JobWorkspace({ initialSection = "dashboard" }: { initialSection?: Section }) {
   const router = useRouter();
@@ -48,6 +48,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [dateTo, setDateTo] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const [lastJobsRefresh, setLastJobsRefresh] = useState<Date | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -68,12 +69,12 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         const { data, error } = await supabase.from("jobs").select("*").order("posted_at", { ascending: false });
         if (!active) return;
         if (error) setNotice("We couldn't load the job listings: " + error.message);
-        else setJobs((data || []) as Job[]);
+        else { setJobs((data || []) as Job[]); setLastJobsRefresh(new Date()); }
         // Refresh the live job list every five minutes while the member keeps the site open.
         jobsRefreshTimer = window.setInterval(async () => {
           const { data: refreshedJobs, error: refreshError } = await supabase
             .from("jobs").select("*").order("posted_at", { ascending: false });
-          if (active && !refreshError) setJobs((refreshedJobs || []) as Job[]);
+          if (active && !refreshError) { setJobs((refreshedJobs || []) as Job[]); setLastJobsRefresh(new Date()); }
         }, 5 * 60 * 1000);
         const { data: savedData, error: savedError } = await supabase.from("saved_jobs")
           .select("application_url").eq("user_id", session.user.id);
@@ -200,6 +201,29 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
   }
 
+  const jobQuality = useMemo(() => {
+    const normalizedUrls = jobs.map(job => {
+      try {
+        const url = new URL(job.application_url);
+        url.hash = "";
+        url.search = "";
+        return url.toString().replace(/\\/$/, "").toLowerCase();
+      } catch {
+        return (job.application_url || "").trim().toLowerCase();
+      }
+    });
+    const urlCounts = new Map<string, number>();
+    normalizedUrls.forEach(url => { if (url) urlCounts.set(url, (urlCounts.get(url) || 0) + 1); });
+    const duplicateGroups = [...urlCounts.values()].filter(count => count > 1).length;
+    const missingDates = jobs.filter(job => !job.posted_at || !Number.isFinite(new Date(job.posted_at).getTime())).length;
+    const sourceCounts = [...jobs.reduce((counts, job) => {
+      const source = job.source_name || "Source not recorded";
+      counts.set(source, (counts.get(source) || 0) + 1);
+      return counts;
+    }, new Map<string, number>()).entries()].map(([name, count]) => ({ name, count })).sort((a,b) => b.count-a.count);
+    return { duplicateGroups, missingDates, sourceCounts };
+  }, [jobs]);
+
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -325,6 +349,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     {id:"applications",label:"Application Tracker",symbol:"▤"},
     {id:"profile",label:"My Profile",symbol:"○"},
     {id:"settings",label:"Settings",symbol:"⚙"},
+    {id:"job-quality",label:"Job Quality Monitor",symbol:"✓"},
   ] as const;
   return <main style={appShell}>
     <aside style={sidebar}>
@@ -377,6 +402,32 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </div>
         </>}
 
+      {activeSection==="job-quality" && <>
+        <p style={eyebrow}>TRANSPARENCY & DATA HEALTH</p>
+        <h1 style={{fontSize:32,margin:"8px 0"}}>Job Quality Monitor</h1>
+        <p style={muted}>A shared overview of the job data currently available on DailyTech Jobs. We only show checks that have actually been performed.</p>
+        <div style={statsGrid}>
+          <div style={{...statCard,borderTop:"3px solid #315ede"}}><strong style={statNumber}>{jobs.length.toLocaleString()}</strong><span style={muted}>Listings currently available</span></div>
+          <div style={{...statCard,borderTop:"3px solid #16a078"}}><strong style={statNumber}>{jobAnalytics.recentCount.toLocaleString()}</strong><span style={muted}>Updated or posted in 7 days</span></div>
+          <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{jobQuality.duplicateGroups.toLocaleString()}</strong><span style={muted}>Possible duplicate URL groups</span></div>
+          <div style={{...statCard,borderTop:"3px solid #8b5cf6"}}><strong style={statNumber}>{jobQuality.missingDates.toLocaleString()}</strong><span style={muted}>Listings without a usable date</span></div>
+        </div>
+        <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+          <h2 style={{marginTop:0,fontSize:18}}>Application link checks</h2>
+          <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:8}}><span style={{width:9,height:9,borderRadius:20,background:"#e69a32"}}/><strong style={{fontSize:13}}>Automated link verification is not enabled yet</strong></div>
+          <p style={muted}>We haven't tested every employer application link, so we won't label links as working or broken until an actual link-checking process is added.</p>
+        </section>
+        <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+          <h2 style={{marginTop:0,fontSize:18}}>Job collection sources</h2>
+          <p style={muted}>Breakdown of the source labels attached to the current listings.</p>
+          {jobQuality.sourceCounts.length===0 ? <p style={muted}>Source information is not available yet.</p> : jobQuality.sourceCounts.map(source=><div key={source.name} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"11px 0",borderBottom:"1px solid #edf0f5"}}><span style={{fontSize:13,color:"#59657b"}}>{source.name}</span><strong>{source.count.toLocaleString()}</strong></div>)}
+        </section>
+        <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+          <h2 style={{marginTop:0,fontSize:18}}>Last successful page refresh</h2>
+          <strong style={{fontSize:15,color:"#14213d"}}>{lastJobsRefresh ? lastJobsRefresh.toLocaleString() : "Not available"}</strong>
+          <p style={muted}>The job list refreshes automatically every five minutes while this page remains open. This timestamp reflects the last successful refresh in your current session, not the collector's last run.</p>
+        </section>
+      </>}
       {(activeSection==="find-jobs" || activeSection==="saved-jobs") && <>
         <p style={eyebrow}>MEMBER JOB BOARD</p><h1 style={{fontSize:36,margin:"8px 0"}}>Find your next opportunity.</h1>
         <p style={muted}>Browse current US software vacancies collected from employer career sites.</p>
