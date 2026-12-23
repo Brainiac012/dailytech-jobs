@@ -93,7 +93,7 @@ def greenhouse_jobs(board):
             "work_mode": classify_mode(location),
             "application_url": item.get("absolute_url", ""),
             "job_description": content[:1200] or "See the employer application page for the full job description.",
-            "source_name": "Greenhouse",
+            "source_name": "Greenhouse (last updated)",
             "posted_at": item.get("updated_at"),
             "experience_level": "Not specified",
             "sponsorship_status": "Not disclosed — check employer listing",
@@ -133,7 +133,7 @@ def ashby_jobs(board, company_name):
             "work_mode": classify_mode(location, workplace),
             "application_url": item.get("applyUrl") or item.get("jobUrl", ""),
             "job_description": re.sub(r"\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
-            "source_name": "Ashby",
+            "source_name": "Ashby (published date)",
             "posted_at": item.get("publishedAt"),
             "experience_level": "Not specified",
             "sponsorship_status": "Not disclosed — check employer listing",
@@ -166,7 +166,7 @@ def lever_jobs(board):
             "work_mode": classify_mode(location, workplace),
             "application_url": item.get("hostedUrl", ""),
             "job_description": re.sub(r"\s+", " ", description).strip()[:1200] or "See the employer application page for the full job description.",
-            "source_name": "Lever",
+            "source_name": "Lever (published date)",
             "posted_at": datetime.fromtimestamp(item.get("createdAt", 0) / 1000, timezone.utc).isoformat() if item.get("createdAt") else None,
             "experience_level": "Not specified",
             "sponsorship_status": "Not disclosed — check employer listing",
@@ -227,7 +227,7 @@ def validate_collected_jobs(jobs):
         f"Listing validation: {len(valid)} accepted; {rejected} rejected "
         f"(including {future_dates} implausible future dates); {undated} without a usable posting date."
     )
-    print("Freshness policy: source APIs are re-queried each run and return currently published postings; undated active postings are retained.")
+    print("Date accuracy: Ashby/Lever timestamps represent publication/creation dates; Greenhouse timestamps represent last-updated dates, not original publication dates.")
     return valid
 
 
