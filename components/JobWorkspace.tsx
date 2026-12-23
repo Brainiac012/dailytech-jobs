@@ -22,7 +22,8 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [email, setEmail] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [savedJobUrls, setSavedJobUrls] = useState<string[]>([]);
-  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);\n  const [expandedDescriptionUrls, setExpandedDescriptionUrls] = useState<string[]>([]);
+  const [selectedJobUrls, setSelectedJobUrls] = useState<string[]>([]);
+  const [expandedDescriptionUrls, setExpandedDescriptionUrls] = useState<string[]>([]);
   const [showSelectionReview, setShowSelectionReview] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [alerts, setAlerts] = useState<JobAlert[]>([]);
