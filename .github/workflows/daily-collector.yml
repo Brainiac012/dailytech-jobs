@@ -2,11 +2,16 @@ name: Daily job collection
 
 on:
   schedule:
-    - cron: "0 7 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Prevent overlapping collection runs if a scheduled check takes longer than five minutes.
+concurrency:
+  group: daily-job-collector
+  cancel-in-progress: false
 
 jobs:
   collect:
