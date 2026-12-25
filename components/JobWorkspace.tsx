@@ -64,6 +64,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   useEffect(() => {
     let active = true;
     let jobsRefreshTimer: ReturnType<typeof setInterval> | null = null;
+    let jobsRealtimeChannel: ReturnType<typeof supabase.channel> | null = null;
     async function load() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { router.replace("/login"); return; }
@@ -87,6 +88,18 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             .from("jobs").select("*").order("posted_at", { ascending: false });
           if (active && !refreshError) { setJobs((refreshedJobs || []) as Job[]); setLastJobsRefresh(new Date()); }
         }, 5 * 60 * 1000);
+        // Subscribe to database changes so new or updated jobs appear without waiting for polling.
+        jobsRealtimeChannel = supabase
+          .channel("live-jobs-feed")
+          .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, async () => {
+            const { data: liveJobs, error: liveError } = await supabase
+              .from("jobs").select("*").order("posted_at", { ascending: false });
+            if (active && !liveError) {
+              setJobs((liveJobs || []) as Job[]);
+              setLastJobsRefresh(new Date());
+            }
+          })
+          .subscribe();
         const { data: savedData, error: savedError } = await supabase.from("saved_jobs")
           .select("application_url").eq("user_id", session.user.id);
         if (!active) return;
@@ -114,6 +127,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     return () => {
       active = false;
       if (jobsRefreshTimer) clearInterval(jobsRefreshTimer);
+      if (jobsRealtimeChannel) void supabase.removeChannel(jobsRealtimeChannel);
     };
   }, [router]);
 
