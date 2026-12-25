@@ -70,11 +70,23 @@ export async function POST(request: NextRequest) {
       cache: "no-store",
       redirect: "follow"
     });
-    const result = await sheetResponse.json().catch(() => null);
+    const responseText = await sheetResponse.text();
+    let result: any = null;
+    try {
+      result = JSON.parse(responseText);
+    } catch {
+      result = null;
+    }
+
     if (!sheetResponse.ok || !result?.success) {
+      const detail = result?.message
+        ? String(result.message)
+        : responseText.trim()
+          ? "Google Apps Script returned a non-JSON response (HTTP " + sheetResponse.status + "): " + responseText.trim().slice(0, 220).replace(/\\s+/g, " ")
+          : "Google Apps Script returned an empty response (HTTP " + sheetResponse.status + "). Check that the deployed web app is accessible to anyone with the link and that the deployment URL ends in /exec.";
       return NextResponse.json({
         success: false,
-        error: result?.message || "Google Sheets did not confirm the transfer. Please try again."
+        error: detail
       }, { status: 502 });
     }
 
