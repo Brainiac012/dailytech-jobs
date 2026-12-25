@@ -1,6 +1,10 @@
 name: Daily job collection
 
 on:
+  push:
+    paths:
+      - "scripts/collect_jobs.py"
+      - ".github/workflows/daily-collector.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -24,6 +28,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Validate collector syntax
+        run: python -m py_compile scripts/collect_jobs.py
 
       - name: Collect and sync jobs
         env:
