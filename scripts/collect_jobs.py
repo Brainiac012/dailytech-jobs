@@ -382,7 +382,7 @@ def bamboohr_source_health(board, company_name):
         payload=get_json(f"https://{board}.bamboohr.com/careers/list")
         items=payload.get("result",[]) if isinstance(payload,dict) else []
         BOARD_REPORT.append({"source":"BambooHR","board":board,"status":"success","jobs":0})
-        print(f"BambooHR {board}: reachable ({len(items)} listings); not published because this feed lacks reliable posting dates and our feed enforces 14-day freshness.")
+        print(f"BambooHR {board}: reachable ({len(items)} listings); not published because this feed lacks reliable posting dates and our feed enforces 7-day freshness.")
     except Exception as exc:
         BOARD_REPORT.append({"source":"BambooHR","board":board,"status":"failed","jobs":0,"error":str(exc)})
         print(f"BambooHR {board}: FAILED — {exc}")
@@ -518,7 +518,7 @@ def validate_collected_jobs(jobs):
 
 
 
-def filter_recent_jobs(jobs, days=14):
+def filter_recent_jobs(jobs, days=7):
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     recent = []
     removed_old = 0
@@ -537,7 +537,7 @@ def filter_recent_jobs(jobs, days=14):
         recent.append(job)
 
     print(
-        f"14-day retention: keeping {len(recent)} jobs; "
+        f"7-day retention: keeping {len(recent)} jobs; "
         f"removing {removed_old} older jobs and {removed_undated} undated jobs."
     )
     return recent
@@ -600,7 +600,7 @@ def sync_supabase(jobs):
 
 
 
-def prune_supabase_jobs(days=14):
+def prune_supabase_jobs(days=7):
     project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
     secret_key = os.environ.get("SUPABASE_SECRET_KEY")
     if not secret_key:
@@ -613,7 +613,7 @@ def prune_supabase_jobs(days=14):
         "Prefer": "return=minimal"
     }
 
-    for filter_value, label in ((f"lt.{cutoff}", "older than 14 days"), ("is.null", "without a posting date")):
+    for filter_value, label in ((f"lt.{cutoff}", "older than 7 days"), ("is.null", "without a posting date")):
         endpoint = f"{project_url}/rest/v1/jobs?posted_at={quote(filter_value, safe='.')}"
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         try:
@@ -640,7 +640,7 @@ def main():
         collected.extend(ashby_jobs(board, company_name))
 
     jobs = validate_collected_jobs(collected)
-    jobs = filter_recent_jobs(jobs, days=14)
+    jobs = filter_recent_jobs(jobs, days=7)
     jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
     print(f"Collected {len(jobs)} US software job listings.")
     successful = [item for item in BOARD_REPORT if item["status"] == "success"]
@@ -655,7 +655,7 @@ def main():
     print("========== END SOURCE HEALTH ==========\n")
     sync_google_sheet(jobs)
     sync_supabase(jobs)
-    prune_supabase_jobs(days=14)
+    prune_supabase_jobs(days=7)
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
