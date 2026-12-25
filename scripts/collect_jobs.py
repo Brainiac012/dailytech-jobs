@@ -136,7 +136,7 @@ ASHBY_BOARDS = {
 }
 
 US_MARKERS = [
-    "united states", "u.s.", "usa", "remote - us", "remote, us",
+    "united states", "u.s.", "usa", "us only", "remote - us", "remote, us",
     "new york", "san francisco", "seattle", "austin", "boston",
     "chicago", "denver", "los angeles", "atlanta", "miami",
     "washington, dc", "brooklyn", "portland", "san diego",
@@ -155,6 +155,109 @@ def is_us_location(location):
     if US_STATES.search(location or ""):
         return True
     return any(marker in value for marker in US_MARKERS)
+
+def remoteok_jobs():
+    """Import verified US software roles from Remote OK's public API."""
+    source = "Remote OK"
+    try:
+        payload = get_json("https://remoteok.com/api?tags=software,engineering,developer,devops")
+        if not isinstance(payload, list):
+            raise ValueError("Remote OK returned an unexpected response format.")
+        results = []
+        seen = set()
+        for item in payload:
+            if not isinstance(item, dict) or not item.get("position"):
+                continue  # Skip the API legal-notice object.
+            if item.get("verified") is not True:
+                continue
+            title = item.get("position", "")
+            location = item.get("location", "")
+            if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+                continue
+            url = item.get("url") or item.get("apply_url") or ""
+            job_id = str(item.get("id") or url)
+            if not url or job_id in seen:
+                continue
+            seen.add(job_id)
+            description = re.sub(r"<[^>]+>", " ", item.get("description", "") or "")
+            description = re.sub(r"\\s+", " ", description).strip()
+            results.append({
+                "company_name": item.get("company") or "Unknown employer",
+                "job_title": title,
+                "location_country": f"{location}, United States" if location.lower() != "us only" else "United States",
+                "work_mode": "Remote",
+                "application_url": url,
+                "job_description": description[:1200] or "See the original Remote OK listing for the full job description.",
+                "source_name": source,
+                "posted_at": item.get("date"),
+                "experience_level": "Not specified",
+                "sponsorship_status": "Not disclosed — check employer listing",
+                "work_authorization": "Not verified — check employer listing"
+            })
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "success", "jobs": len(results)})
+        print(f"{source}: collected {len(results)} verified US software jobs.")
+        return results
+    except Exception as exc:
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "failed", "jobs": 0, "error": str(exc)})
+        print(f"{source}: FAILED — {exc}")
+        return []
+
+
+def jobicy_jobs():
+    """Import US engineering jobs from Jobicy no more than once per hour."""
+    source = "Jobicy"
+    now = datetime.now(timezone.utc)
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event != "schedule" or now.minute >= 5:
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "skipped", "jobs": 0, "error": "Hourly schedule window only; API terms limit automated feed passes to once per hour."})
+        print(f"{source}: skipped outside the hourly scheduled window.")
+        return []
+
+    try:
+        base = "https://jobicy.com/api/jobs?count=100&geo=usa&industry=engineering"
+        results = []
+        cursor = None
+        seen = set()
+        pages = 0
+        while pages < 5:
+            url = base + (f"&cursor={quote(cursor, safe='')}" if cursor else "")
+            payload = get_json(url)
+            pages += 1
+            for item in payload.get("jobs", []):
+                title = item.get("jobTitle", "")
+                location = item.get("jobGeo", "")
+                if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+                    continue
+                job_id = str(item.get("id") or item.get("url") or "")
+                job_url = item.get("url", "")
+                if not job_url or job_id in seen:
+                    continue
+                seen.add(job_id)
+                description = re.sub(r"<[^>]+>", " ", item.get("jobDescription") or item.get("jobExcerpt") or "")
+                description = re.sub(r"\\s+", " ", description).strip()
+                results.append({
+                    "company_name": item.get("companyName") or "Unknown employer",
+                    "job_title": title,
+                    "location_country": f"{location}, United States",
+                    "work_mode": "Remote",
+                    "application_url": job_url,
+                    "job_description": description[:1200] or "See the original Jobicy listing for the full job description.",
+                    "source_name": source,
+                    "posted_at": item.get("pubDate"),
+                    "experience_level": item.get("jobLevel") or "Not specified",
+                    "sponsorship_status": "Not disclosed — check employer listing",
+                    "work_authorization": "Not verified — check employer listing"
+                })
+            cursor = payload.get("nextCursor")
+            if not cursor or not payload.get("hasMore"):
+                break
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "success", "jobs": len(results)})
+        print(f"{source}: collected {len(results)} US software jobs across {pages} page(s).")
+        return results
+    except Exception as exc:
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "failed", "jobs": 0, "error": str(exc)})
+        print(f"{source}: FAILED — {exc}")
+        return []
 
 def classify_mode(location, workplace=None):
     value = f"{location or ''} {workplace or ''}".lower()
@@ -827,6 +930,10 @@ def main():
         bamboohr_source_health(board, company_name)
     for board, company_name in ASHBY_BOARDS.items():
         collected.extend(ashby_jobs(board, company_name))
+
+    # Add multi-employer job-board feeds alongside direct employer ATS feeds.
+    collected.extend(remoteok_jobs())
+    collected.extend(jobicy_jobs())
 
     # Scan a rotating slice of the 31,000+ employer-board directory each run.
     collected.extend(collect_directory_batch())
