@@ -189,8 +189,8 @@ def greenhouse_jobs(board):
             "work_mode": classify_mode(location),
             "application_url": item.get("absolute_url", ""),
             "job_description": content[:1200] or "See the employer application page for the full job description.",
-            "source_name": "Greenhouse (last updated; original publish date not provided)",
-            "posted_at": item.get("updated_at"),
+            "source_name": "Greenhouse (original published date)",
+            "posted_at": item.get("first_published"),
             "experience_level": "Not specified",
             "sponsorship_status": "Not disclosed — check employer listing",
             "work_authorization": "Not verified — check employer listing"
@@ -450,7 +450,7 @@ def _directory_board_jobs(row):
         if ats == "greenhouse":
             payload = _directory_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
             for j in payload.get("jobs",[]):
-                rec=_job_record(company,j.get("title",""),(j.get("location") or {}).get("name",""),j.get("absolute_url",""),j.get("first_published") or j.get("updated_at"),"Greenhouse")
+                rec=_job_record(company,j.get("title",""),(j.get("location") or {}).get("name",""),j.get("absolute_url",""),j.get("first_published"),"Greenhouse")
                 if rec: jobs.append(rec)
         elif ats == "lever":
             payload = _directory_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
@@ -474,7 +474,7 @@ def _directory_board_jobs(row):
                 country=str(j.get("country") or "").lower()
                 if country and country not in ("united states","united states of america","usa","us"): continue
                 loc=", ".join(x for x in (j.get("city"),j.get("country")) if x)
-                rec=_job_record(company,j.get("title",""),loc,j.get("url") or j.get("shortlink"),j.get("published_on") or j.get("created_at"),"Workable")
+                rec=_job_record(company,j.get("title",""),loc,j.get("url") or j.get("shortlink"),j.get("published_on"),"Workable")
                 if rec: jobs.append(rec)
         elif ats == "smartrecruiters":
             base=f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
@@ -692,7 +692,7 @@ def validate_collected_jobs(jobs):
         f"{duplicates} duplicates removed; {broken_links} broken application links removed; "
         f"{future_dates} implausible future dates rejected; {undated} without a usable posting date."
     )
-    print("Date accuracy: Ashby/Lever timestamps represent publication/creation dates; Greenhouse timestamps represent last-updated dates, not original publication dates.")
+    print("Date accuracy: Greenhouse uses first_published only; other ATS sources use their published/created date fields. Listings without a reliable date are excluded.")
     print("Application-link audit: " + ("ran during the daily 07:00 UTC window; only definitive HTTP 404/410 responses are removed." if run_link_audit else "skipped outside the daily 07:00 UTC window to avoid repeatedly probing employer sites."))
     return valid
 
