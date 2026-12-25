@@ -180,7 +180,7 @@ def remoteok_jobs():
                 continue
             seen.add(job_id)
             description = re.sub(r"<[^>]+>", " ", item.get("description", "") or "")
-            description = re.sub(r"\\s+", " ", description).strip()
+            description = re.sub(r"\s+", " ", description).strip()
             results.append({
                 "company_name": item.get("company") or "Unknown employer",
                 "job_title": title,
@@ -234,7 +234,7 @@ def jobicy_jobs():
                     continue
                 seen.add(job_id)
                 description = re.sub(r"<[^>]+>", " ", item.get("jobDescription") or item.get("jobExcerpt") or "")
-                description = re.sub(r"\\s+", " ", description).strip()
+                description = re.sub(r"\s+", " ", description).strip()
                 results.append({
                     "company_name": item.get("companyName") or "Unknown employer",
                     "job_title": title,
