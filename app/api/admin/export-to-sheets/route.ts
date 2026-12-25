@@ -79,11 +79,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (!sheetResponse.ok || !result?.success) {
+      const contentType = sheetResponse.headers.get("content-type") || "unknown content type";
+      const finalUrl = sheetResponse.url || sheetUrl;
       const detail = result?.message
         ? String(result.message)
         : responseText.trim()
-          ? "Google Apps Script returned a non-JSON response (HTTP " + sheetResponse.status + "): " + responseText.trim().slice(0, 220).replace(/\\s+/g, " ")
-          : "Google Apps Script returned an empty response (HTTP " + sheetResponse.status + "). Check that the deployed web app is accessible to anyone with the link and that the deployment URL ends in /exec.";
+          ? "Google Apps Script returned HTML/non-JSON (HTTP " + sheetResponse.status + ", " + contentType + "). Final URL: " + finalUrl + ". Response preview: " + responseText.trim().slice(0, 180).replace(/\s+/g, " ")
+          : "Google Apps Script returned an empty response (HTTP " + sheetResponse.status + ", " + contentType + "). Final URL: " + finalUrl;
       return NextResponse.json({
         success: false,
         error: detail
