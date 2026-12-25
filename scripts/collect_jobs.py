@@ -1,6 +1,11 @@
 import json
 import os
 import re
+import csv
+import io
+import time
+import email.utils
+import xml.etree.ElementTree as ET
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
@@ -403,6 +408,166 @@ def bamboohr_source_health(board, company_name):
         print(f"BambooHR {board}: FAILED — {exc}")
 
 
+
+# Broad employer-board discovery directory. The dataset is CC-BY-4.0 and is
+# refreshed upstream; we scan it in small rotating batches to avoid hammering ATS APIs.
+BOARD_DIRECTORY_URL = "https://huggingface.co/datasets/storesignalhq/ats-job-boards/resolve/main/boards.csv"
+DIRECTORY_BATCH_SIZE = 150
+
+def _directory_json(url):
+    return get_json(url)
+
+def _directory_xml(url):
+    req = urllib.request.Request(url, headers={"User-Agent":"DailyTechJobs/1.0","Accept":"application/xml, application/rss+xml, */*"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+        return ET.fromstring(response.read())
+
+def _xml_text(node, name):
+    for child in node:
+        if child.tag == name or child.tag.endswith("}" + name):
+            return (child.text or "").strip()
+    return ""
+
+def _job_record(company, title, location, url, posted, source):
+    if not title or not SOFTWARE_TERMS.search(title) or not is_us_location(location) or not url:
+        return None
+    return {
+        "company_name": company or "Unknown employer", "job_title": title,
+        "location_country": f"{location}, United States" if location else "United States",
+        "work_mode": classify_mode(location), "application_url": url,
+        "job_description": "See the employer application page for the full job description.",
+        "source_name": f"{source} (public employer job feed)", "posted_at": posted,
+        "experience_level": "Not specified",
+        "sponsorship_status": "Not disclosed — check employer listing",
+        "work_authorization": "Not verified — check employer listing"
+    }
+
+def _directory_board_jobs(row):
+    ats, slug = row.get("ats","").lower(), row.get("slug","")
+    company = row.get("company_name") or slug
+    jobs = []
+    try:
+        if ats == "greenhouse":
+            payload = _directory_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+            for j in payload.get("jobs",[]):
+                rec=_job_record(company,j.get("title",""),(j.get("location") or {}).get("name",""),j.get("absolute_url",""),j.get("first_published") or j.get("updated_at"),"Greenhouse")
+                if rec: jobs.append(rec)
+        elif ats == "lever":
+            payload = _directory_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
+            for j in payload if isinstance(payload,list) else []:
+                ts=j.get("createdAt")
+                posted=datetime.fromtimestamp(ts/1000,timezone.utc).isoformat() if ts else None
+                rec=_job_record(company,j.get("text",""),(j.get("categories") or {}).get("location",""),j.get("hostedUrl",""),posted,"Lever")
+                if rec: jobs.append(rec)
+        elif ats == "ashby":
+            payload = _directory_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
+            for j in payload.get("jobs",[]):
+                if j.get("isListed") is False: continue
+                address=((j.get("address") or {}).get("postalAddress") or {})
+                country=str(address.get("addressCountry") or "").lower()
+                if country and country not in ("united states","united states of america","usa","us"): continue
+                rec=_job_record(company,j.get("title",""),j.get("location",""),j.get("applyUrl") or j.get("jobUrl",""),j.get("publishedAt"),"Ashby")
+                if rec: jobs.append(rec)
+        elif ats == "workable":
+            payload = _directory_json(f"https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true")
+            for j in payload.get("jobs",[]) if isinstance(payload,dict) else []:
+                country=str(j.get("country") or "").lower()
+                if country and country not in ("united states","united states of america","usa","us"): continue
+                loc=", ".join(x for x in (j.get("city"),j.get("country")) if x)
+                rec=_job_record(company,j.get("title",""),loc,j.get("url") or j.get("shortlink"),j.get("published_on") or j.get("created_at"),"Workable")
+                if rec: jobs.append(rec)
+        elif ats == "smartrecruiters":
+            base=f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
+            for offset in range(0,1000,100):
+                payload=_directory_json(f"{base}?limit=100&offset={offset}")
+                for j in payload.get("content",[]):
+                    loc=j.get("location") or {}
+                    place=", ".join(x for x in (loc.get("city"),loc.get("region"),loc.get("country")) if x) if isinstance(loc,dict) else str(loc)
+                    country=str(loc.get("country") or "").lower() if isinstance(loc,dict) else ""
+                    if country and country not in ("united states","united states of america","usa","us"): continue
+                    rec=_job_record(company,j.get("name",""),place,f"https://jobs.smartrecruiters.com/{slug}/{j.get('id','')}",j.get("releasedDate"),"SmartRecruiters")
+                    if rec: jobs.append(rec)
+                if offset+100 >= int(payload.get("totalFound",offset+len(payload.get("content",[])))): break
+                time.sleep(1)
+        elif ats == "recruitee":
+            payload=_directory_json(f"https://{slug}.recruitee.com/api/offers/")
+            for j in payload.get("offers",[]):
+                rec=_job_record(company,j.get("title",""),j.get("location",""),j.get("careers_url",""),j.get("published_at"),"Recruitee")
+                if rec: jobs.append(rec)
+        elif ats == "personio":
+            try: root=_directory_xml(f"https://{slug}.jobs.personio.de/xml")
+            except HTTPError as exc:
+                if exc.code != 404: raise
+                root=_directory_xml(f"https://{slug}.jobs.personio.com/xml")
+            for j in root.iter("position"):
+                jid=_xml_text(j,"id")
+                rec=_job_record(company,_xml_text(j,"name"),_xml_text(j,"office"),f"https://{slug}.jobs.personio.de/job/{jid}",_xml_text(j,"createdAt"),"Personio")
+                if rec: jobs.append(rec)
+        elif ats == "teamtailor":
+            root=_directory_xml(f"https://{slug}.teamtailor.com/jobs.rss")
+            for j in root.iter("item"):
+                places=[]
+                for loc in j.iter():
+                    if loc.tag.endswith("}location"):
+                        place=", ".join(x for x in (_xml_text(loc,"city"),_xml_text(loc,"country")) if x) or _xml_text(loc,"name")
+                        if place and place not in places: places.append(place)
+                try: posted=email.utils.parsedate_to_datetime(_xml_text(j,"pubDate")).isoformat()
+                except (TypeError,ValueError): posted=None
+                rec=_job_record(company,_xml_text(j,"title"),places[0] if places else "",_xml_text(j,"link"),posted,"Teamtailor")
+                if rec: jobs.append(rec)
+        elif ats == "bamboohr":
+            payload=_directory_json(f"https://{slug}.bamboohr.com/careers/list")
+            for j in payload.get("result",[]):
+                loc=j.get("location") or {}
+                place=", ".join(x for x in (loc.get("city"),loc.get("state"),loc.get("country")) if x)
+                rec=_job_record(company,j.get("jobOpeningName",""),place,f"https://{slug}.bamboohr.com/careers/{j.get('id','')}",None,"BambooHR")
+                if rec: jobs.append(rec)
+        elif ats == "breezy":
+            payload=_directory_json(f"https://{slug}.breezy.hr/json")
+            for j in payload if isinstance(payload,list) else []:
+                rec=_job_record(company,j.get("name",""),(j.get("location") or {}).get("name",""),j.get("url",""),j.get("published_date"),"Breezy")
+                if rec: jobs.append(rec)
+        elif ats == "pinpoint":
+            payload=_directory_json(f"https://{slug}.pinpointhq.com/postings.json")
+            for j in payload.get("data",[]):
+                rec=_job_record(company,j.get("title",""),(j.get("location") or {}).get("name",""),j.get("url",""),None,"Pinpoint")
+                if rec: jobs.append(rec)
+        elif ats == "rippling":
+            payload=_directory_json(f"https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs")
+            for j in payload if isinstance(payload,list) else []:
+                rec=_job_record(company,j.get("name",""),(j.get("workLocation") or {}).get("label",""),j.get("url",""),None,"Rippling")
+                if rec: jobs.append(rec)
+        else:
+            return []
+        BOARD_REPORT.append({"source":ats,"board":slug,"status":"success","jobs":len(jobs)})
+        print(f"Directory {ats}/{slug}: {len(jobs)} matching US software jobs.")
+    except Exception as exc:
+        BOARD_REPORT.append({"source":ats,"board":slug,"status":"failed","jobs":0,"error":str(exc)})
+        print(f"Directory {ats}/{slug}: FAILED — {exc}")
+    return jobs
+
+def collect_directory_batch():
+    try:
+        req=urllib.request.Request(BOARD_DIRECTORY_URL,headers={"User-Agent":"DailyTechJobs/1.0"})
+        with urllib.request.urlopen(req,timeout=60) as response:
+            rows=list(csv.DictReader(io.StringIO(response.read().decode("utf-8-sig"))))
+    except Exception as exc:
+        print(f"Employer board directory unavailable; continuing with configured boards: {exc}")
+        return []
+    total=len(rows)
+    batches=max(1,(total+DIRECTORY_BATCH_SIZE-1)//DIRECTORY_BATCH_SIZE)
+    run_number=int(os.environ.get("GITHUB_RUN_NUMBER","1"))
+    batch=(run_number-1)%batches
+    start=batch*DIRECTORY_BATCH_SIZE
+    selected=rows[start:start+DIRECTORY_BATCH_SIZE]
+    print(f"Employer board directory: {total} listed boards across 12 ATS platforms; scanning batch {batch+1}/{batches} ({len(selected)} boards). Dataset: storesignalhq/ats-job-boards, CC-BY-4.0.")
+    collected=[]
+    for index,row in enumerate(selected):
+        if index: time.sleep(1)
+        collected.extend(_directory_board_jobs(row))
+    return collected
+
+
 def normalize_posted_at(value):
     if not value:
         return None
@@ -533,8 +698,10 @@ def validate_collected_jobs(jobs):
 
 
 
-def filter_recent_jobs(jobs, days=7):
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+RETENTION_START = datetime(2026, 12, 20, tzinfo=timezone.utc)
+
+def filter_recent_jobs(jobs):
+    cutoff = RETENTION_START
     recent = []
     removed_old = 0
     removed_undated = 0
@@ -552,8 +719,8 @@ def filter_recent_jobs(jobs, days=7):
         recent.append(job)
 
     print(
-        f"7-day retention: keeping {len(recent)} jobs; "
-        f"removing {removed_old} older jobs and {removed_undated} undated jobs."
+        f"December 20, 2026+ retention: keeping {len(recent)} jobs; "
+        f"removing {removed_old} jobs posted before December 20 and {removed_undated} undated jobs."
     )
     return recent
 
@@ -615,20 +782,20 @@ def sync_supabase(jobs):
 
 
 
-def prune_supabase_jobs(days=7):
+def prune_supabase_jobs():
     project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
     secret_key = os.environ.get("SUPABASE_SECRET_KEY")
     if not secret_key:
         raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    cutoff = RETENTION_START.isoformat()
     headers = {
         "apikey": secret_key,
         "Authorization": f"Bearer {secret_key}",
         "Prefer": "return=minimal"
     }
 
-    for filter_value, label in ((f"lt.{cutoff}", "older than 7 days"), ("is.null", "without a posting date")):
+    for filter_value, label in ((f"lt.{cutoff}", "posted before December 20, 2026"), ("is.null", "without a posting date")):
         endpoint = f"{project_url}/rest/v1/jobs?posted_at={quote(filter_value, safe='.')}"
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         try:
@@ -654,8 +821,11 @@ def main():
     for board, company_name in ASHBY_BOARDS.items():
         collected.extend(ashby_jobs(board, company_name))
 
+    # Scan a rotating slice of the 31,000+ employer-board directory each run.
+    collected.extend(collect_directory_batch())
+
     jobs = validate_collected_jobs(collected)
-    jobs = filter_recent_jobs(jobs, days=7)
+    jobs = filter_recent_jobs(jobs)
     jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
     print(f"Collected {len(jobs)} US software job listings.")
     successful = [item for item in BOARD_REPORT if item["status"] == "success"]
@@ -670,7 +840,7 @@ def main():
     print("========== END SOURCE HEALTH ==========\n")
     sync_google_sheet(jobs)
     sync_supabase(jobs)
-    prune_supabase_jobs(days=7)
+    prune_supabase_jobs()
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
