@@ -845,7 +845,7 @@ def main():
     for item in failed:
         print(f"FAILED SOURCE: {item['source']} / {item['board']} — {item['error']}")
     print("========== END SOURCE HEALTH ==========\n")
-    sync_google_sheet(jobs)
+    # Google Sheets is now updated manually by the administrator's selected-job export.
     sync_supabase(jobs)
     prune_supabase_jobs()
     if not jobs:
