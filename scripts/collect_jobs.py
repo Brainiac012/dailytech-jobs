@@ -34,9 +34,9 @@ GREENHOUSE_BOARDS = [
 
 # Lever slugs previously configured all returned HTTP 404; re-add only
 # after confirming each company's current public Lever board URL.
-LEVER_BOARDS = ["palantir","ro","veeva","tala","wattpad","aircall","brightedge","zoox","outreach","highspot","kapwing",
+LEVER_BOARDS = ["palantir","ro","veeva","tala","wattpad","brightedge","zoox","outreach","highspot","kapwing",
                 # Additional public Lever boards from an open board directory
-                "matchgroup","netflix","plaid","spotify","voleon"]
+                "matchgroup","spotify","voleon"]
 
 WORKABLE_BOARDS = {
     "huggingface": "Hugging Face", "eqltech": "EQL Tech",
@@ -66,8 +66,6 @@ ASHBY_BOARDS = {
     "curri": "Curri",
     # Additional public Ashby boards from verified company-board directories
     "posthog": "PostHog",
-    "retool": "Retool",
-    "rippling": "Rippling",
     "benchling": "Benchling",
     "vercel": "Vercel",
     # Newly added Ashby boards — validate live responses in the next run
@@ -88,7 +86,6 @@ ASHBY_BOARDS = {
     "lemonade": "Lemonade",
     # Expanded Ashby sources from independently maintained, recently checked public-board directories.
     # Every board is still checked by our own collector; failed endpoints appear in source health.
-    "cursor": "Cursor",
     "baseten": "Baseten",
     "fireworks": "Fireworks AI",
     "deepgram": "Deepgram",
@@ -109,7 +106,6 @@ ASHBY_BOARDS = {
     "gitbook": "GitBook",
     "mintlify": "Mintlify",
     "attio": "Attio",
-    "modern-treasury": "Modern Treasury",
     "column": "Column",
     "sardine": "Sardine",
     "zip": "Zip",
@@ -119,15 +115,12 @@ ASHBY_BOARDS = {
     "clickhouse": "ClickHouse",
     # Additional public Ashby boards sourced from an open board directory
     "abridge": "Abridge",
-    "browserbase": "Browserbase",
-    "deel": "Deel",
     "hex": "Hex",
     "maybern": "Maybern",
     "middesk": "Middesk",
     "neon": "Neon",
     "newtonx": "NewtonX",
     "orum": "Orum",
-    "pareto-ai": "Pareto AI",
     "pave": "Pave",
     "protege": "Protege",
     "swarmaero": "Swarmaero",
