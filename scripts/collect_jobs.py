@@ -260,6 +260,77 @@ def jobicy_jobs():
         return []
 
 
+
+def jobs_every_hour_jobs():
+    """Import US software roles from Jobs Every Hour's free employer-verified API, once per hour."""
+    source = "Jobs Every Hour"
+    now = datetime.now(timezone.utc)
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event != "schedule" or now.minute >= 5:
+        BOARD_REPORT.append({"source": source, "board": "Free public API", "status": "skipped", "jobs": 0,
+                             "error": "Hourly scheduled window only; provider asks clients to fetch each feed no more than once per hour."})
+        print(f"{source}: skipped outside the hourly scheduled window.")
+        return []
+
+    # These feeds each return the newest matching roles. All requests are cached
+    # and are fetched only once per hour in accordance with the provider's terms.
+    feeds = (
+        ("latest", "https://jobseveryhour.com/api/v1/latest.json"),
+        ("engineering", "https://jobseveryhour.com/api/v1/categories/engineering.json"),
+        ("python", "https://jobseveryhour.com/api/v1/skills/python.json"),
+        ("javascript", "https://jobseveryhour.com/api/v1/skills/javascript.json"),
+        ("typescript", "https://jobseveryhour.com/api/v1/skills/typescript.json"),
+        ("java", "https://jobseveryhour.com/api/v1/skills/java.json"),
+        ("golang", "https://jobseveryhour.com/api/v1/skills/go.json"),
+    )
+    results = []
+    seen = set()
+    failed_feeds = []
+    for feed_name, url in feeds:
+        try:
+            payload = get_json(url)
+            items = payload.get("jobs", []) if isinstance(payload, dict) else []
+            for item in items:
+                title = str(item.get("title") or "").strip()
+                company = str(item.get("company") or "").strip()
+                location = str(item.get("location") or "").strip()
+                job_url = str(item.get("url") or "").strip()
+                if not title or not company or not job_url:
+                    continue
+                if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+                    continue
+                if job_url in seen:
+                    continue
+                seen.add(job_url)
+                raw_date = item.get("posted_at") or item.get("posted")
+                posted_at = raw_date
+                if raw_date and len(str(raw_date)) == 10:
+                    posted_at = str(raw_date) + "T00:00:00+00:00"
+                results.append({
+                    "company_name": company,
+                    "job_title": title,
+                    "location_country": f"{location}, United States" if "united states" not in location.lower() and "usa" not in location.lower() else location,
+                    "work_mode": "Remote" if item.get("remote") is True else classify_mode(location),
+                    # Provider requires a link to its job page; the employer's Apply link is on that page.
+                    "application_url": job_url,
+                    "job_description": "See the original Jobs Every Hour listing for the full description and employer application link.",
+                    "source_name": source,
+                    "posted_at": posted_at,
+                    "experience_level": "Not specified",
+                    "sponsorship_status": "Not disclosed — check employer listing",
+                    "work_authorization": "Not verified — check employer listing"
+                })
+        except Exception as exc:
+            failed_feeds.append(f"{feed_name}: {exc}")
+            print(f"{source} {feed_name}: FAILED — {exc}")
+
+    status = "success" if results or not failed_feeds else "failed"
+    BOARD_REPORT.append({"source": source, "board": "7 free public feeds", "status": status,
+                         "jobs": len(results), "error": "; ".join(failed_feeds) if failed_feeds else None})
+    print(f"{source}: collected {len(results)} US software jobs from {len(feeds)} feeds; failed feeds: {len(failed_feeds)}.")
+    return results
+
+
 def himalayas_jobs():
     """Import US-only remote software roles from Himalayas, at most once per hour."""
     source = "Himalayas"
@@ -1012,6 +1083,7 @@ def main():
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
+    collected.extend(jobs_every_hour_jobs())
 
     # Scan a rotating slice of the 31,000+ employer-board directory each run.
     collected.extend(collect_directory_batch())
