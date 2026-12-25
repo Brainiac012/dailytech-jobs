@@ -259,6 +259,83 @@ def jobicy_jobs():
         print(f"{source}: FAILED — {exc}")
         return []
 
+
+def himalayas_jobs():
+    """Import US-only remote software roles from Himalayas, at most once per hour."""
+    source = "Himalayas"
+    now = datetime.now(timezone.utc)
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event != "schedule" or now.minute >= 5:
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "skipped", "jobs": 0, "error": "Hourly scheduled window only; Himalayas caches results for an hour or more."})
+        print(f"{source}: skipped outside the hourly scheduled window.")
+        return []
+
+    searches = ("software engineer", "software developer", "backend developer")
+    results = []
+    seen = set()
+    try:
+        for keyword in searches:
+            url = (
+                "https://himalayas.app/jobs/api/search?"
+                + urlencode({
+                    "q": keyword,
+                    "country": "US",
+                    "exclude_worldwide": "true",
+                    "sort": "recent",
+                    "page": "1"
+                })
+            )
+            payload = get_json(url)
+            items = payload.get("jobs", []) if isinstance(payload, dict) else []
+            for item in items:
+                title = item.get("title") or ""
+                if not SOFTWARE_TERMS.search(title):
+                    continue
+                restrictions = item.get("locationRestrictions") or []
+                normalized_restrictions = {str(value).strip().lower() for value in restrictions}
+                if not normalized_restrictions or not normalized_restrictions.intersection(
+                    {"us", "usa", "united states", "united states of america"}
+                ):
+                    continue
+                expiry = item.get("expiryDate")
+                if expiry:
+                    try:
+                        if float(expiry) <= now.timestamp():
+                            continue
+                    except (TypeError, ValueError):
+                        continue
+                application_url = item.get("applicationLink") or ""
+                guid = str(item.get("guid") or application_url)
+                if not application_url or guid in seen:
+                    continue
+                seen.add(guid)
+                pub_date = item.get("pubDate")
+                try:
+                    posted_at = datetime.fromtimestamp(float(pub_date), timezone.utc).isoformat() if pub_date else None
+                except (TypeError, ValueError, OverflowError, OSError):
+                    posted_at = None
+                results.append({
+                    "company_name": item.get("companyName") or "Unknown employer",
+                    "job_title": title,
+                    "location_country": "United States (Remote)",
+                    "work_mode": "Remote",
+                    # Himalayas API terms require the supplied applicationLink unchanged.
+                    "application_url": application_url,
+                    "job_description": clean_text(item.get("description") or item.get("excerpt"))[:1200] or "See the original Himalayas listing for the full job description.",
+                    "source_name": source,
+                    "posted_at": posted_at,
+                    "experience_level": item.get("seniority") or "Not specified",
+                    "sponsorship_status": "Not disclosed — check original listing",
+                    "work_authorization": "US location restriction reported by Himalayas; verify employer requirements"
+                })
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "success", "jobs": len(results)})
+        print(f"{source}: collected {len(results)} US-restricted remote software jobs across {len(searches)} searches.")
+        return results
+    except Exception as exc:
+        BOARD_REPORT.append({"source": source, "board": "Public API", "status": "failed", "jobs": len(results), "error": str(exc)})
+        print(f"{source}: FAILED — {exc}")
+        return results
+
 def classify_mode(location, workplace=None):
     value = f"{location or ''} {workplace or ''}".lower()
     if "hybrid" in value:
@@ -934,6 +1011,7 @@ def main():
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
+    collected.extend(himalayas_jobs())
 
     # Scan a rotating slice of the 31,000+ employer-board directory each run.
     collected.extend(collect_directory_batch())
