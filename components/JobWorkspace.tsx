@@ -248,9 +248,20 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "Google Sheets transfer failed.");
-      setNotice(`${result.sent} selected job${result.sent === 1 ? " has" : "s have"} been sent to your Google Sheet.`);
-      setSelectedJobUrls([]);
-      setShowSelectionReview(false);
+      const sheet = result.spreadsheet || {};
+      const added = Number(sheet.added ?? 0);
+      const updated = Number(sheet.updated ?? 0);
+      const skipped = Number(sheet.skipped ?? 0);
+      const received = Number(sheet.received ?? result.sent ?? selectedJobs.length);
+      if (added + updated === 0 && skipped > 0) {
+        setNotice(`Google Sheets received ${received} job(s), but skipped all ${skipped}. Check the 7-day date rule and make sure each job has a valid posting date.`);
+      } else {
+        setNotice(`Google Sheets confirmed: ${added} added, ${updated} updated, ${skipped} skipped (of ${received} received).`);
+      }
+      if (skipped === 0 && added + updated > 0) {
+        setSelectedJobUrls([]);
+        setShowSelectionReview(false);
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Google Sheets transfer failed. Please try again.");
     } finally {
