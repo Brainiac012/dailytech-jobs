@@ -27,12 +27,16 @@ GREENHOUSE_BOARDS = [
     # Newly added Greenhouse boards — validate live responses in the next run
     "gitlab", "lyft", "peloton", "samsara", "flexport",
     "carta", "toast", "chime", "airtable", "squarespace",
-    "mixpanel", "hubspotjobs", "fivetran", "coupang", "spacex"
+    "mixpanel", "hubspotjobs", "fivetran", "coupang", "spacex",
+    # Additional public Greenhouse boards sourced from an open board directory
+    "affirm", "discord"
 ]
 
 # Lever slugs previously configured all returned HTTP 404; re-add only
 # after confirming each company's current public Lever board URL.
-LEVER_BOARDS = ["palantir","ro","veeva","tala","wattpad","aircall","brightedge","zoox","outreach","highspot","kapwing"]
+LEVER_BOARDS = ["palantir","ro","veeva","tala","wattpad","aircall","brightedge","zoox","outreach","highspot","kapwing",
+                # Additional public Lever boards from an open board directory
+                "matchgroup","netflix","plaid","spotify","voleon"]
 
 WORKABLE_BOARDS = {
     "huggingface": "Hugging Face", "eqltech": "EQL Tech",
@@ -112,7 +116,25 @@ ASHBY_BOARDS = {
     "decagon": "Decagon",
     "sierra": "Sierra",
     "resend": "Resend",
-    "clickhouse": "ClickHouse"
+    "clickhouse": "ClickHouse",
+    # Additional public Ashby boards sourced from an open board directory
+    "abridge": "Abridge",
+    "browserbase": "Browserbase",
+    "deel": "Deel",
+    "hex": "Hex",
+    "maybern": "Maybern",
+    "middesk": "Middesk",
+    "neon": "Neon",
+    "newtonx": "NewtonX",
+    "orum": "Orum",
+    "pareto-ai": "Pareto AI",
+    "pave": "Pave",
+    "protege": "Protege",
+    "swarmaero": "Swarmaero",
+    "titan-ai": "Titan AI",
+    "unit": "Unit",
+    "warp": "Warp",
+    "xbowcareers": "XBOW"
 }
 
 US_MARKERS = [
