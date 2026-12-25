@@ -466,7 +466,10 @@ def _directory_board_jobs(row):
                 address=((j.get("address") or {}).get("postalAddress") or {})
                 country=str(address.get("addressCountry") or "").lower()
                 if country and country not in ("united states","united states of america","usa","us"): continue
-                rec=_job_record(company,j.get("title",""),j.get("location",""),j.get("applyUrl") or j.get("jobUrl",""),j.get("publishedAt"),"Ashby")
+                location=j.get("location","")
+                if country in ("united states","united states of america","usa","us"):
+                    location=f"{location}, United States" if location else "United States"
+                rec=_job_record(company,j.get("title",""),location,j.get("applyUrl") or j.get("jobUrl",""),j.get("publishedAt"),"Ashby")
                 if rec: jobs.append(rec)
         elif ats == "workable":
             payload = _directory_json(f"https://apply.workable.com/api/v1/widget/accounts/{slug}?details=true")
@@ -474,6 +477,8 @@ def _directory_board_jobs(row):
                 country=str(j.get("country") or "").lower()
                 if country and country not in ("united states","united states of america","usa","us"): continue
                 loc=", ".join(x for x in (j.get("city"),j.get("country")) if x)
+                if country in ("united states","united states of america","usa","us"):
+                    loc=f"{j.get('city') or ''}, United States".strip(", ")
                 rec=_job_record(company,j.get("title",""),loc,j.get("url") or j.get("shortlink"),j.get("published_on"),"Workable")
                 if rec: jobs.append(rec)
         elif ats == "smartrecruiters":
@@ -485,6 +490,8 @@ def _directory_board_jobs(row):
                     place=", ".join(x for x in (loc.get("city"),loc.get("region"),loc.get("country")) if x) if isinstance(loc,dict) else str(loc)
                     country=str(loc.get("country") or "").lower() if isinstance(loc,dict) else ""
                     if country and country not in ("united states","united states of america","usa","us"): continue
+                    if country in ("united states","united states of america","usa","us"):
+                        place=f"{place}, United States" if place else "United States"
                     rec=_job_record(company,j.get("name",""),place,f"https://jobs.smartrecruiters.com/{slug}/{j.get('id','')}",j.get("releasedDate"),"SmartRecruiters")
                     if rec: jobs.append(rec)
                 if offset+100 >= int(payload.get("totalFound",offset+len(payload.get("content",[])))): break
