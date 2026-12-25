@@ -45,6 +45,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [expandedDescriptionUrls, setExpandedDescriptionUrls] = useState<string[]>([]);
   const [showSelectionReview, setShowSelectionReview] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [sheetsBusy, setSheetsBusy] = useState(false);
   const [alerts, setAlerts] = useState<JobAlert[]>([]);
   const [alertName, setAlertName] = useState("");
   const [alertKeywords, setAlertKeywords] = useState("");
@@ -231,6 +232,30 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       setNotice(toSave.length + " selected job" + (toSave.length === 1 ? " has" : "s have") + " been added to Saved Jobs.");
     }
     setBulkBusy(false);
+  }
+
+  async function sendSelectedJobsToSheets() {
+    if (sheetsBusy || selectedJobs.length === 0) return;
+    setSheetsBusy(true);
+    setNotice("");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Please sign in again before sending jobs.");
+      const response = await fetch("/api/admin/export-to-sheets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ application_urls: selectedJobs.map(job => job.application_url) })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Google Sheets transfer failed.");
+      setNotice(`${result.sent} selected job${result.sent === 1 ? " has" : "s have"} been sent to your Google Sheet.`);
+      setSelectedJobUrls([]);
+      setShowSelectionReview(false);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Google Sheets transfer failed. Please try again.");
+    } finally {
+      setSheetsBusy(false);
+    }
   }
 
   function exportSelectedJobs() {
@@ -624,6 +649,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         {selectedJobs.length > 0 && <>
           <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
             <button style={button} onClick={saveSelectedJobs} disabled={bulkBusy}>{bulkBusy ? "Saving..." : "♡ Save selected"}</button>
+            <button style={button} onClick={sendSelectedJobsToSheets} disabled={sheetsBusy}>{sheetsBusy ? "Sending..." : "↗ Send selected to Google Sheets"}</button>
             <button style={buttonSecondary} onClick={exportSelectedJobs}>↓ Export CSV</button>
             <button style={buttonSecondary} onClick={()=>setShowSelectionReview(value=>!value)}>{showSelectionReview ? "Hide review" : "Review selected"}</button>
             <button style={buttonDanger} onClick={()=>{setSelectedJobUrls([]);setShowSelectionReview(false);}}>Clear selection</button>
