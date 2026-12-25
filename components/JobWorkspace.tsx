@@ -46,6 +46,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [showSelectionReview, setShowSelectionReview] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [sheetsBusy, setSheetsBusy] = useState(false);
+  const [sheetsNotice, setSheetsNotice] = useState("");
   const [alerts, setAlerts] = useState<JobAlert[]>([]);
   const [alertName, setAlertName] = useState("");
   const [alertKeywords, setAlertKeywords] = useState("");
@@ -237,7 +238,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   async function sendSelectedJobsToSheets() {
     if (sheetsBusy || selectedJobs.length === 0) return;
     setSheetsBusy(true);
-    setNotice("");
+    setSheetsNotice("Sending selected jobs to Google Sheets…");
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error("Please sign in again before sending jobs.");
@@ -254,16 +255,16 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       const skipped = Number(sheet.skipped ?? 0);
       const received = Number(sheet.received ?? result.sent ?? selectedJobs.length);
       if (added + updated === 0 && skipped > 0) {
-        setNotice(`Google Sheets received ${received} job(s), but skipped all ${skipped}. Check the 7-day date rule and make sure each job has a valid posting date.`);
+        setSheetsNotice(`Google Sheets received ${received} job(s), but skipped all ${skipped}. Check the 7-day date rule and make sure each job has a valid posting date.`);
       } else {
-        setNotice(`Google Sheets confirmed: ${added} added, ${updated} updated, ${skipped} skipped (of ${received} received).`);
+        setSheetsNotice(`Google Sheets confirmed: ${added} added, ${updated} updated, ${skipped} skipped (of ${received} received).`);
       }
       if (skipped === 0 && added + updated > 0) {
         setSelectedJobUrls([]);
         setShowSelectionReview(false);
       }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Google Sheets transfer failed. Please try again.");
+      setSheetsNotice("Transfer error: " + (error instanceof Error ? error.message : "Google Sheets transfer failed. Please try again."));
     } finally {
       setSheetsBusy(false);
     }
@@ -661,6 +662,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
             <button style={button} onClick={saveSelectedJobs} disabled={bulkBusy}>{bulkBusy ? "Saving..." : "♡ Save selected"}</button>
             <button style={button} onClick={sendSelectedJobsToSheets} disabled={sheetsBusy}>{sheetsBusy ? "Sending..." : "↗ Send selected to Google Sheets"}</button>
+            {sheetsNotice && <p role="status" aria-live="polite" style={{...muted,flexBasis:"100%",margin:"4px 0",padding:"10px",border:"1px solid #cbd5e1",borderRadius:8,whiteSpace:"normal"}}>{sheetsNotice}</p>}
             <button style={buttonSecondary} onClick={exportSelectedJobs}>↓ Export CSV</button>
             <button style={buttonSecondary} onClick={()=>setShowSelectionReview(value=>!value)}>{showSelectionReview ? "Hide review" : "Review selected"}</button>
             <button style={buttonDanger} onClick={()=>{setSelectedJobUrls([]);setShowSelectionReview(false);}}>Clear selection</button>
