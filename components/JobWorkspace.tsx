@@ -15,6 +15,24 @@ type Profile = { id: string; email: string; full_name: string | null; role: stri
 type JobBid = { id: string; client_name: string; opportunity_title: string; company_name: string | null; platform: string | null; opportunity_url: string | null; bid_amount: number | null; currency: string; status: string; deadline_at: string | null; submitted_at: string | null; follow_up_at: string | null; proposal: string | null; notes: string | null; created_at: string };
 type Section = "dashboard" | "find-jobs" | "saved-jobs" | "alerts" | "applications" | "profile" | "settings" | "job-quality";
 
+
+async function fetchAllJobs(supabase: any): Promise<{ data: Job[] | null; error: any }> {
+  const allJobs: Job[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("jobs")
+      .select("*")
+      .order("posted_at", { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (error) return { data: null, error };
+    const page = (data || []) as Job[];
+    allJobs.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return { data: allJobs, error: null };
+}
+
 export default function JobWorkspace({ initialSection = "dashboard" }: { initialSection?: Section }) {
   const router = useRouter();
   const supabase = createClient() as any;
@@ -78,22 +96,20 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       setRole(profile.role);
       setStatus(profile.approval_status);
       if (profile.approval_status === "approved") {
-        const { data, error } = await supabase.from("jobs").select("*").order("posted_at", { ascending: false });
+        const { data, error } = await fetchAllJobs(supabase);
         if (!active) return;
         if (error) setNotice("We couldn't load the job listings: " + error.message);
         else { setJobs((data || []) as Job[]); setLastJobsRefresh(new Date()); }
         // Refresh the live job list every five minutes while the member keeps the site open.
         jobsRefreshTimer = setInterval(async () => {
-          const { data: refreshedJobs, error: refreshError } = await supabase
-            .from("jobs").select("*").order("posted_at", { ascending: false });
+          const { data: refreshedJobs, error: refreshError } = await fetchAllJobs(supabase);
           if (active && !refreshError) { setJobs((refreshedJobs || []) as Job[]); setLastJobsRefresh(new Date()); }
         }, 5 * 60 * 1000);
         // Subscribe to database changes so new or updated jobs appear without waiting for polling.
         jobsRealtimeChannel = supabase
           .channel("live-jobs-feed")
           .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, async () => {
-            const { data: liveJobs, error: liveError } = await supabase
-              .from("jobs").select("*").order("posted_at", { ascending: false });
+            const { data: liveJobs, error: liveError } = await fetchAllJobs(supabase);
             if (active && !liveError) {
               setJobs((liveJobs || []) as Job[]);
               setLastJobsRefresh(new Date());
