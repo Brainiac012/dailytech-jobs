@@ -2,6 +2,9 @@ import json
 import os
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -166,7 +169,7 @@ def greenhouse_jobs(board):
             "work_mode": classify_mode(location),
             "application_url": item.get("absolute_url", ""),
             "job_description": content[:1200] or "See the employer application page for the full job description.",
-            "source_name": "Greenhouse (last updated)",
+            "source_name": "Greenhouse (last updated; original publish date not provided)",
             "posted_at": item.get("updated_at"),
             "experience_level": "Not specified",
             "sponsorship_status": "Not disclosed — check employer listing",
@@ -397,24 +400,79 @@ def normalize_posted_at(value):
         return None
 
 
+def canonical_application_url(value):
+    """Normalize harmless tracking differences without changing the destination."""
+    try:
+        parts = urlsplit(str(value or "").strip())
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            return ""
+        host = (parts.hostname or "").lower()
+        if not host:
+            return ""
+        if host.startswith("www."):
+            host = host[4:]
+        port = f":{parts.port}" if parts.port and parts.port not in (80, 443) else ""
+        path = re.sub(r"/+$", "", parts.path or "") or "/"
+        tracking = {"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "source", "gh_src"}
+        query = urlencode(sorted(
+            (key, val) for key, val in parse_qsl(parts.query, keep_blank_values=True)
+            if key.lower() not in tracking and not key.lower().startswith("utm_")
+        ))
+        return urlunsplit((parts.scheme.lower(), host + port, path, query, ""))
+    except Exception:
+        return ""
+
+
+def check_application_link(url):
+    """Only reject definitive missing-page responses; bot blocks/timeouts stay unverified."""
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; DailyTechJobs/1.0)", "Range": "bytes=0-0"}
+    for method in ("HEAD", "GET"):
+        request = urllib.request.Request(url, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=12) as response:
+                return response.status not in (404, 410)
+        except HTTPError as exc:
+            if exc.code in (404, 410):
+                return False
+            if method == "HEAD" and exc.code in (405, 501):
+                continue
+            # 401/403/429 and server errors are inconclusive, not proof the vacancy is gone.
+            return True
+        except (URLError, TimeoutError, OSError):
+            return True
+    return True
+
+
 def validate_collected_jobs(jobs):
     now = datetime.now(timezone.utc)
-    valid = []
-    seen = set()
+    candidates = []
+    seen_urls = set()
+    seen_roles = set()
     rejected = 0
+    duplicates = 0
     undated = 0
     future_dates = 0
 
     for job in jobs:
-        title = str(job.get("job_title") or "").strip()
-        company = str(job.get("company_name") or "").strip()
+        title = re.sub(r"\\s+", " ", str(job.get("job_title") or "")).strip()
+        company = re.sub(r"\\s+", " ", str(job.get("company_name") or "")).strip()
         url = str(job.get("application_url") or "").strip()
-        if not title or not company or not url.startswith(("https://", "http://")):
+        canonical_url = canonical_application_url(url)
+        if not title or not company or not canonical_url:
             rejected += 1
             continue
-        if url in seen:
+
+        role_key = (
+            company.casefold(),
+            title.casefold(),
+            re.sub(r"\\s+", " ", str(job.get("location_country") or "")).strip().casefold()
+        )
+        if canonical_url in seen_urls or role_key in seen_roles:
+            duplicates += 1
             continue
-        seen.add(url)
+        seen_urls.add(canonical_url)
+        seen_roles.add(role_key)
+        job["application_url"] = url
 
         raw_date = job.get("posted_at")
         normalized_date = normalize_posted_at(raw_date)
@@ -423,20 +481,35 @@ def validate_collected_jobs(jobs):
             undated += 1
         elif normalized_date:
             posted = datetime.fromisoformat(normalized_date)
-            if posted > now.replace(microsecond=0) + timedelta(days=1):
+            if posted > now + timedelta(days=1):
                 rejected += 1
                 future_dates += 1
                 continue
             job["posted_at"] = normalized_date
         else:
             undated += 1
-        valid.append(job)
+        candidates.append(job)
+
+    # Check public application pages concurrently. A 404/410 is removed;
+    # access restrictions, rate limits and network timeouts are treated as inconclusive.
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        link_results = list(pool.map(check_application_link, [job["application_url"] for job in candidates]))
+
+    valid = []
+    broken_links = 0
+    for job, is_available in zip(candidates, link_results):
+        if is_available:
+            valid.append(job)
+        else:
+            broken_links += 1
 
     print(
-        f"Listing validation: {len(valid)} accepted; {rejected} rejected "
-        f"(including {future_dates} implausible future dates); {undated} without a usable posting date."
+        f"Listing validation: {len(valid)} accepted; {rejected} rejected; "
+        f"{duplicates} duplicates removed; {broken_links} broken application links removed; "
+        f"{future_dates} implausible future dates rejected; {undated} without a usable posting date."
     )
     print("Date accuracy: Ashby/Lever timestamps represent publication/creation dates; Greenhouse timestamps represent last-updated dates, not original publication dates.")
+    print("Link check policy: only definitive HTTP 404/410 responses are removed; access blocks and timeouts are not treated as proof a job is closed.")
     return valid
 
 
