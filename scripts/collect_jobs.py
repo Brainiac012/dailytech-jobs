@@ -454,8 +454,8 @@ def validate_collected_jobs(jobs):
     future_dates = 0
 
     for job in jobs:
-        title = re.sub(r"\\s+", " ", str(job.get("job_title") or "")).strip()
-        company = re.sub(r"\\s+", " ", str(job.get("company_name") or "")).strip()
+        title = re.sub(r"\s+", " ", str(job.get("job_title") or "")).strip()
+        company = re.sub(r"\s+", " ", str(job.get("company_name") or "")).strip()
         url = str(job.get("application_url") or "").strip()
         canonical_url = canonical_application_url(url)
         if not title or not company or not canonical_url:
@@ -465,7 +465,7 @@ def validate_collected_jobs(jobs):
         role_key = (
             company.casefold(),
             title.casefold(),
-            re.sub(r"\\s+", " ", str(job.get("location_country") or "")).strip().casefold()
+            re.sub(r"\s+", " ", str(job.get("location_country") or "")).strip().casefold()
         )
         if canonical_url in seen_urls or role_key in seen_roles:
             duplicates += 1
@@ -490,10 +490,14 @@ def validate_collected_jobs(jobs):
             undated += 1
         candidates.append(job)
 
-    # Check public application pages concurrently. A 404/410 is removed;
-    # access restrictions, rate limits and network timeouts are treated as inconclusive.
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        link_results = list(pool.map(check_application_link, [job["application_url"] for job in candidates]))
+    # Check links once daily during the 07:00 UTC collection window so the
+    # five-minute collector does not repeatedly probe every employer site.
+    run_link_audit = now.hour == 7 and now.minute < 5
+    if run_link_audit:
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            link_results = list(pool.map(check_application_link, [job["application_url"] for job in candidates]))
+    else:
+        link_results = [True] * len(candidates)
 
     valid = []
     broken_links = 0
@@ -509,7 +513,7 @@ def validate_collected_jobs(jobs):
         f"{future_dates} implausible future dates rejected; {undated} without a usable posting date."
     )
     print("Date accuracy: Ashby/Lever timestamps represent publication/creation dates; Greenhouse timestamps represent last-updated dates, not original publication dates.")
-    print("Link check policy: only definitive HTTP 404/410 responses are removed; access blocks and timeouts are not treated as proof a job is closed.")
+    print("Application-link audit: " + ("ran during the daily 07:00 UTC window; only definitive HTTP 404/410 responses are removed." if run_link_audit else "skipped outside the daily 07:00 UTC window to avoid repeatedly probing employer sites."))
     return valid
 
 
