@@ -156,6 +156,103 @@ def is_us_location(location):
         return True
     return any(marker in value for marker in US_MARKERS)
 
+
+def usajobs_jobs():
+    """Import recently posted US federal software vacancies from the official USAJOBS API."""
+    source = "USAJOBS"
+    api_key = os.environ.get("USAJOBS_API_KEY", "").strip()
+    user_email = os.environ.get("USAJOBS_USER_AGENT_EMAIL", "").strip()
+    if not api_key or not user_email:
+        message = "USAJOBS_API_KEY or USAJOBS_USER_AGENT_EMAIL is not configured in GitHub Actions."
+        BOARD_REPORT.append({"source": source, "board": "Official API", "status": "skipped", "jobs": 0, "error": message})
+        print(f"{source}: skipped — {message}")
+        return []
+
+    headers = {
+        "Host": "data.usajobs.gov",
+        "User-Agent": user_email,
+        "Authorization-Key": api_key,
+        "Accept": "application/json"
+    }
+    keywords = ("software", "software engineer", "software developer", "software development", "devops")
+    results = []
+    seen = set()
+    failed_queries = []
+
+    for keyword in keywords:
+        try:
+            params = urlencode({
+                "Keyword": keyword,
+                "DatePosted": RETENTION_DAYS,
+                "ResultsPerPage": 500,
+                "Page": 1
+            })
+            request = urllib.request.Request(
+                f"https://data.usajobs.gov/api/search?{params}",
+                headers=headers,
+                method="GET"
+            )
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+
+            search_result = payload.get("SearchResult") or {}
+            items = search_result.get("SearchResultItems") or []
+            for result_item in items:
+                item = result_item.get("MatchedObjectDescriptor") or {}
+                title = str(item.get("PositionTitle") or "").strip()
+                agency = str(item.get("OrganizationName") or item.get("DepartmentName") or "").strip()
+                location = str(item.get("PositionLocationDisplay") or "").strip()
+                job_url = str(item.get("PositionURI") or "").strip()
+                if not title or not agency or not job_url:
+                    continue
+                if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+                    continue
+                if job_url in seen:
+                    continue
+                seen.add(job_url)
+
+                details = (item.get("UserArea") or {}).get("Details") or {}
+                description = clean_text(
+                    details.get("JobSummary")
+                    or details.get("MajorDuties")
+                    or item.get("QualificationSummary")
+                    or ""
+                )
+                posted_at = item.get("PublicationStartDate")
+                remote_flag = details.get("RemoteIndicator")
+                results.append({
+                    "company_name": agency,
+                    "job_title": title,
+                    "location_country": f"{location}, United States" if "united states" not in location.lower() else location,
+                    "work_mode": "Remote" if remote_flag is True else classify_mode(location),
+                    "application_url": job_url,
+                    "job_description": description[:1200] or "See the official USAJOBS announcement for the full job description and application instructions.",
+                    "source_name": source,
+                    "posted_at": posted_at,
+                    "experience_level": "Not specified",
+                    "sponsorship_status": "Not disclosed — check official announcement",
+                    "work_authorization": "Federal hiring eligibility varies; check the official announcement"
+                })
+
+        except Exception as exc:
+            failed_queries.append(f"{keyword}: {exc}")
+            print(f"{source} ({keyword}): FAILED — {exc}")
+
+    status = "success" if results or not failed_queries else "failed"
+    BOARD_REPORT.append({
+        "source": source,
+        "board": "Official Search API",
+        "status": status,
+        "jobs": len(results),
+        "error": "; ".join(failed_queries) if failed_queries else None
+    })
+    print(
+        f"{source}: collected {len(results)} US software jobs from {len(keywords)} keyword searches; "
+        f"failed searches: {len(failed_queries)}."
+    )
+    return results
+
+
 def remoteok_jobs():
     """Import verified US software roles from Remote OK's public API."""
     source = "Remote OK"
@@ -1083,6 +1180,7 @@ def main():
         collected.extend(ashby_jobs(board, company_name))
 
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
+    collected.extend(usajobs_jobs())
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
