@@ -263,19 +263,50 @@ def usajobs_jobs():
 
 
 def yubhub_jobs():
-    """Import recent US software roles from YubHub's free CC BY 4.0 public API."""
+    """Import US software roles from YubHub's free CC BY 4.0 public search API."""
     source = "YubHub"
     searches = (
         "software engineer",
         "software developer",
         "frontend developer",
         "backend developer",
+        "full stack developer",
+        "front end engineer",
+        "back end engineer",
+        "react developer",
+        "react native developer",
+        "python developer",
+        "java developer",
+        "javascript developer",
+        "typescript developer",
+        "node.js developer",
+        ".net developer",
+        "c++ developer",
+        "go developer",
+        "php developer",
+        "ruby on rails developer",
+        "mobile app developer",
+        "android developer",
+        "ios developer",
+        "cloud engineer",
+        "platform engineer",
+        "infrastructure engineer",
+        "security engineer",
+        "qa automation engineer",
+        "machine learning engineer",
+        "ai engineer",
+        "data engineer",
+        "database engineer",
+        "systems engineer",
+        "software architect",
+        "engineering manager",
         "devops engineer",
         "site reliability engineer",
     )
     results = []
     seen = set()
     failed = []
+    raw_counts = {}
 
     def extract_items(payload):
         if isinstance(payload, list):
@@ -286,12 +317,11 @@ def yubhub_jobs():
             value = payload.get(key)
             if isinstance(value, list):
                 return value
-        nested = payload.get("results")
-        if isinstance(nested, dict):
-            for key in ("jobs", "data", "items"):
-                value = nested.get(key)
-                if isinstance(value, list):
-                    return value
+            if isinstance(value, dict):
+                for nested_key in ("jobs", "items", "results"):
+                    nested = value.get(nested_key)
+                    if isinstance(nested, list):
+                        return nested
         return []
 
     def country_name(value):
@@ -299,7 +329,7 @@ def yubhub_jobs():
             return str(value.get("name") or value.get("identifier") or value.get("value") or "").strip()
         return str(value or "").strip()
 
-    for keyword in searches:
+    for search_index, keyword in enumerate(searches):
         try:
             params = urlencode({
                 "q": keyword,
@@ -310,16 +340,23 @@ def yubhub_jobs():
             })
             payload = get_json(f"https://api.yubhub.co/search?{params}")
             items = extract_items(payload)
+            raw_counts[keyword] = len(items)
             if not items and isinstance(payload, dict) and not any(
                 key in payload for key in ("jobs", "data", "results", "items")
             ):
-                raise ValueError("Unexpected YubHub search response structure.")
+                raise ValueError(
+                    "Unexpected YubHub response structure: " +
+                    ", ".join(str(k) for k in list(payload.keys())[:12])
+                )
 
             for item in items:
                 if not isinstance(item, dict):
                     continue
-                title = str(item.get("title") or item.get("name") or "").strip()
-                company_obj = item.get("hiringOrganization") or item.get("company") or {}
+                # Some API responses wrap the posting in a nested job object.
+                if isinstance(item.get("job"), dict):
+                    item = {**item, **item["job"]}
+                title = str(item.get("title") or item.get("name") or item.get("jobTitle") or "").strip()
+                company_obj = item.get("hiringOrganization") or item.get("company") or item.get("organization") or {}
                 if isinstance(company_obj, list):
                     company_obj = company_obj[0] if company_obj else {}
                 company = (
@@ -330,14 +367,28 @@ def yubhub_jobs():
                     continue
 
                 raw_locations = item.get("jobLocation") or item.get("locations") or []
-                if isinstance(raw_locations, dict):
+                if isinstance(raw_locations, (dict, str)):
                     raw_locations = [raw_locations]
                 location_parts = []
                 has_us = False
                 for loc in raw_locations:
+                    if isinstance(loc, str):
+                        place = loc.strip()
+                        if place and place not in location_parts:
+                            location_parts.append(place)
+                        if is_us_location(place):
+                            has_us = True
+                        continue
                     if not isinstance(loc, dict):
                         continue
                     address = loc.get("address") or loc.get("location") or {}
+                    if isinstance(address, str):
+                        place = address.strip()
+                        if place and place not in location_parts:
+                            location_parts.append(place)
+                        if is_us_location(place):
+                            has_us = True
+                        continue
                     if not isinstance(address, dict):
                         address = {}
                     country = country_name(address.get("addressCountry") or loc.get("country"))
@@ -349,17 +400,27 @@ def yubhub_jobs():
                     if place and place not in location_parts:
                         location_parts.append(place)
 
+                if not location_parts:
+                    fallback_location = item.get("location") or item.get("jobLocationText") or ""
+                    if isinstance(fallback_location, str) and fallback_location.strip():
+                        location_parts.append(fallback_location.strip())
                 location = "; ".join(location_parts)
                 if not has_us and not is_us_location(location):
                     continue
 
-                application_url = str(item.get("x-apply-url") or item.get("url") or item.get("application_url") or "").strip()
-                if not application_url or application_url in seen:
+                application_url = str(
+                    item.get("x-apply-url") or item.get("applyUrl") or
+                    item.get("application_url") or item.get("url") or ""
+                ).strip()
+                if not application_url.startswith(("http://", "https://")) or application_url in seen:
                     continue
                 seen.add(application_url)
 
-                arrangement = str(item.get("x-work-arrangement") or item.get("workArrangement") or "").lower()
-                remote = str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" or arrangement == "remote"
+                arrangement = str(
+                    item.get("x-work-arrangement") or item.get("workArrangement") or
+                    item.get("employmentType") or ""
+                ).lower()
+                remote = str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" or "remote" in arrangement
                 description = clean_text(item.get("description") or item.get("description_text") or "")
                 results.append({
                     "company_name": company,
@@ -369,7 +430,7 @@ def yubhub_jobs():
                     "application_url": application_url,
                     "job_description": description[:1200] or "See the employer's original posting for the full job description.",
                     "source_name": source,
-                    "posted_at": item.get("datePosted") or item.get("date_posted") or item.get("publishedAt"),
+                    "posted_at": item.get("datePosted") or item.get("date_posted") or item.get("publishedAt") or item.get("firstSeen"),
                     "experience_level": item.get("x-experience-level") or item.get("experienceLevel") or "Not specified",
                     "sponsorship_status": "Not disclosed — check employer listing",
                     "work_authorization": "Not disclosed — check employer listing"
@@ -377,6 +438,9 @@ def yubhub_jobs():
         except Exception as exc:
             failed.append(f"{keyword}: {exc}")
             print(f"{source} ({keyword}): FAILED — {exc}")
+        # YubHub documents a 30-request/minute limit for /search.
+        if search_index < len(searches) - 1:
+            time.sleep(2.1)
 
     status = "success" if results or not failed else "failed"
     BOARD_REPORT.append({
@@ -388,10 +452,9 @@ def yubhub_jobs():
     })
     print(
         f"{source}: collected {len(results)} US software jobs from {len(searches)} searches; "
-        f"failed searches: {len(failed)}."
+        f"raw matches by search: {raw_counts}; failed searches: {len(failed)}."
     )
     return results
-
 
 def remoteok_jobs():
     """Import verified US software roles from Remote OK's public API."""
