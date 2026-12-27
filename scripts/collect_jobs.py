@@ -261,6 +261,138 @@ def usajobs_jobs():
     return results
 
 
+
+def yubhub_jobs():
+    """Import recent US software roles from YubHub's free CC BY 4.0 public API."""
+    source = "YubHub"
+    searches = (
+        "software engineer",
+        "software developer",
+        "frontend developer",
+        "backend developer",
+        "devops engineer",
+        "site reliability engineer",
+    )
+    results = []
+    seen = set()
+    failed = []
+
+    def extract_items(payload):
+        if isinstance(payload, list):
+            return payload
+        if not isinstance(payload, dict):
+            return []
+        for key in ("jobs", "data", "results", "items"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+        nested = payload.get("results")
+        if isinstance(nested, dict):
+            for key in ("jobs", "data", "items"):
+                value = nested.get(key)
+                if isinstance(value, list):
+                    return value
+        return []
+
+    def country_name(value):
+        if isinstance(value, dict):
+            return str(value.get("name") or value.get("identifier") or value.get("value") or "").strip()
+        return str(value or "").strip()
+
+    for keyword in searches:
+        try:
+            params = urlencode({
+                "q": keyword,
+                "country": "US",
+                "perPage": 100,
+                "page": 1,
+                "sort": "recent"
+            })
+            payload = get_json(f"https://api.yubhub.co/search?{params}")
+            items = extract_items(payload)
+            if not items and isinstance(payload, dict) and not any(
+                key in payload for key in ("jobs", "data", "results", "items")
+            ):
+                raise ValueError("Unexpected YubHub search response structure.")
+
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or item.get("name") or "").strip()
+                company_obj = item.get("hiringOrganization") or item.get("company") or {}
+                if isinstance(company_obj, list):
+                    company_obj = company_obj[0] if company_obj else {}
+                company = (
+                    company_obj.get("name", "") if isinstance(company_obj, dict)
+                    else str(company_obj or "")
+                ).strip()
+                if not title or not company or not SOFTWARE_TERMS.search(title):
+                    continue
+
+                raw_locations = item.get("jobLocation") or item.get("locations") or []
+                if isinstance(raw_locations, dict):
+                    raw_locations = [raw_locations]
+                location_parts = []
+                has_us = False
+                for loc in raw_locations:
+                    if not isinstance(loc, dict):
+                        continue
+                    address = loc.get("address") or loc.get("location") or {}
+                    if not isinstance(address, dict):
+                        address = {}
+                    country = country_name(address.get("addressCountry") or loc.get("country"))
+                    if country.lower() in {"us", "usa", "united states", "united states of america"}:
+                        has_us = True
+                    city = address.get("addressLocality") or loc.get("city") or ""
+                    region = address.get("addressRegion") or loc.get("state") or ""
+                    place = ", ".join(str(x).strip() for x in (city, region, country) if str(x).strip())
+                    if place and place not in location_parts:
+                        location_parts.append(place)
+
+                location = "; ".join(location_parts)
+                if not has_us and not is_us_location(location):
+                    continue
+
+                application_url = str(item.get("x-apply-url") or item.get("url") or item.get("application_url") or "").strip()
+                if not application_url or application_url in seen:
+                    continue
+                seen.add(application_url)
+
+                arrangement = str(item.get("x-work-arrangement") or item.get("workArrangement") or "").lower()
+                remote = str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" or arrangement == "remote"
+                description = clean_text(item.get("description") or item.get("description_text") or "")
+                results.append({
+                    "company_name": company,
+                    "job_title": title,
+                    "location_country": location or "United States",
+                    "work_mode": "Remote" if remote else classify_mode(location, arrangement),
+                    "application_url": application_url,
+                    "job_description": description[:1200] or "See the employer's original posting for the full job description.",
+                    "source_name": source,
+                    "posted_at": item.get("datePosted") or item.get("date_posted") or item.get("publishedAt"),
+                    "experience_level": item.get("x-experience-level") or item.get("experienceLevel") or "Not specified",
+                    "sponsorship_status": "Not disclosed — check employer listing",
+                    "work_authorization": "Not disclosed — check employer listing"
+                })
+        except Exception as exc:
+            failed.append(f"{keyword}: {exc}")
+            print(f"{source} ({keyword}): FAILED — {exc}")
+
+    status = "success" if results or not failed else "failed"
+    BOARD_REPORT.append({
+        "source": source,
+        "board": "Free public search API (CC BY 4.0)",
+        "status": status,
+        "jobs": len(results),
+        "error": "; ".join(failed) if failed else None
+    })
+    print(
+        f"{source}: collected {len(results)} US software jobs from {len(searches)} searches; "
+        f"failed searches: {len(failed)}."
+    )
+    return results
+
+
 def remoteok_jobs():
     """Import verified US software roles from Remote OK's public API."""
     source = "Remote OK"
@@ -1189,6 +1321,7 @@ def main():
 
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
     collected.extend(usajobs_jobs())
+    collected.extend(yubhub_jobs())
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
