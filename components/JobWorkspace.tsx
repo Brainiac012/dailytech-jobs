@@ -56,6 +56,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [alertBusy, setAlertBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<Section>(initialSection);
   const [savingUrl, setSavingUrl] = useState("");
+  const [selectedJobForDetails, setSelectedJobForDetails] = useState<Job | null>(null);
   const [members, setMembers] = useState<Profile[]>([]);
   const [bids, setBids] = useState<JobBid[]>([]);
   const [bidBusy, setBidBusy] = useState(false);
@@ -694,7 +695,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
               <td style={jobTd}>{job.work_mode || "—"}</td>
               <td style={{...jobTd,whiteSpace:"nowrap"}}>{formatJobDate(job.posted_at, job.source_name)}</td>
               <td style={jobTd}>{job.experience_level || "—"}</td>
-              <td style={jobTd}><div style={{display:"flex",gap:6,alignItems:"center",whiteSpace:"nowrap"}}><button style={compactSaveButton} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={compactApplyLink}>Apply ↗</a></div></td>
+              <td style={jobTd}><div style={{display:"flex",gap:6,alignItems:"center",whiteSpace:"nowrap"}}><button style={buttonSecondary} onClick={()=>setSelectedJobForDetails(job)}>Details</button><button style={compactSaveButton} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={compactApplyLink}>Apply ↗</a></div></td>
             </tr>;
           })}</tbody>
         </table>
@@ -714,11 +715,40 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             </p>
             <div className="mobile-job-actions">
               {role === "admin" && <label><input type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={() => toggleJobSelection(job.application_url)} /> Select</label>}
+              <button type="button" className="mobile-details-button" onClick={() => setSelectedJobForDetails(job)}>View details</button>
               <button type="button" onClick={() => toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving…" : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button>
               <a href={job.application_url} target="_blank" rel="noreferrer">Apply now ↗</a>
             </div>
           </article>;
         })}
+      </div>}
+      {selectedJobForDetails && <div className="job-details-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedJobForDetails(null); }}>
+        <section className="job-details-sheet" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
+          <div className="job-details-topbar">
+            <span>JOB DETAILS</span>
+            <button type="button" aria-label="Close job details" onClick={() => setSelectedJobForDetails(null)}>✕</button>
+          </div>
+          <div className="job-details-content">
+            <p className="job-details-company">{selectedJobForDetails.company_name}</p>
+            <h2 id="job-details-title">{selectedJobForDetails.job_title}</h2>
+            <div className="job-details-tags">
+              <span>⌖ {selectedJobForDetails.location_country || "United States"}</span>
+              <span>{selectedJobForDetails.work_mode || "Work mode not specified"}</span>
+              <span>{formatJobDate(selectedJobForDetails.posted_at, selectedJobForDetails.source_name)}</span>
+              {selectedJobForDetails.experience_level && <span>{selectedJobForDetails.experience_level}</span>}
+              {selectedJobForDetails.sponsorship_status && <span>Visa: {selectedJobForDetails.sponsorship_status}</span>}
+            </div>
+            <div className="job-details-section">
+              <h3>Job description & requirements</h3>
+              <div className="job-details-description">{(selectedJobForDetails.job_description || "The employer has not provided a description in this listing. Open the employer's application page for complete details.").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim()}</div>
+            </div>
+            <div className="job-details-source">Listing source: {selectedJobForDetails.source_name || "Not specified"}</div>
+          </div>
+          <div className="job-details-footer">
+            <button type="button" onClick={() => toggleSavedJob(selectedJobForDetails.application_url)} disabled={savingUrl === selectedJobForDetails.application_url}>{savingUrl === selectedJobForDetails.application_url ? "Saving…" : savedJobUrls.includes(selectedJobForDetails.application_url) ? "♥ Saved" : "♡ Save job"}</button>
+            <a href={selectedJobForDetails.application_url} target="_blank" rel="noreferrer">Apply on employer site ↗</a>
+          </div>
+        </section>
       </div>}
       {activeSection==="alerts" && <>
         <section style={{...panel,maxWidth:"none",marginBottom:18}}>
@@ -824,6 +854,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         .mobile-job-actions { display:flex; align-items:center; gap:8px; border-top:1px solid #edf0f5; padding-top:12px; }
         .mobile-job-actions button,.mobile-job-actions a { min-height:40px; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; padding:0 13px; font-size:12px; font-weight:800; }
         .mobile-job-actions button { background:#fff; border:1px solid #d9e1f1; color:#315ede; }
+        .mobile-job-actions .mobile-details-button { background:#eef3ff; border-color:#dbe5ff; }
         .mobile-job-actions a { flex:1; background:#315ede; color:#fff; text-decoration:none; }
         .mobile-job-actions label { font-size:11px; display:flex; align-items:center; gap:4px; }
         header { padding:15px 16px !important; }
@@ -837,6 +868,31 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         .mobile-nav-icon { font-size:20px; line-height:1.2; }
         .mobile-nav-item.active { color:#315ede; }
         .mobile-nav-item i { position:absolute; top:0; right:15%; background:#315ede; color:white; border-radius:20px; font-size:9px; font-style:normal; padding:2px 5px; }
+      }
+      .job-details-backdrop { position:fixed; inset:0; z-index:2000; background:rgba(8,18,39,.62); display:flex; justify-content:center; align-items:center; padding:24px; }
+      .job-details-sheet { width:min(760px,100%); max-height:min(88vh,900px); background:#fff; border-radius:20px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 80px rgba(0,0,0,.25); }
+      .job-details-topbar { display:flex; justify-content:space-between; align-items:center; padding:16px 22px; border-bottom:1px solid #e9edf4; color:#315ede; font-size:10px; font-weight:800; letter-spacing:1.5px; }
+      .job-details-topbar button { width:36px; height:36px; border:0; border-radius:10px; background:#f1f4f9; color:#33415c; font-size:18px; }
+      .job-details-content { padding:26px; overflow-y:auto; }
+      .job-details-company { margin:0 0 8px; color:#315ede; font-weight:800; font-size:13px; }
+      .job-details-content h2 { margin:0; color:#14213d; font-size:27px; line-height:1.25; overflow-wrap:anywhere; }
+      .job-details-tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+      .job-details-tags span { padding:8px 10px; background:#f2f5fb; border-radius:8px; color:#59657b; font-size:12px; }
+      .job-details-section { margin-top:26px; }
+      .job-details-section h3 { margin:0 0 12px; font-size:16px; color:#14213d; }
+      .job-details-description { color:#526078; font-size:14px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
+      .job-details-source { margin-top:24px; color:#8993a5; font-size:11px; }
+      .job-details-footer { display:flex; gap:10px; padding:16px 22px; border-top:1px solid #e9edf4; background:#fff; }
+      .job-details-footer button,.job-details-footer a { flex:1; min-height:46px; display:flex; align-items:center; justify-content:center; border-radius:10px; font-size:13px; font-weight:800; text-decoration:none; }
+      .job-details-footer button { background:#fff; color:#315ede; border:1px solid #d9e1f1; }
+      .job-details-footer a { background:#315ede; color:#fff; }
+      @media (max-width:760px) {
+        .job-details-backdrop { padding:0; align-items:stretch; }
+        .job-details-sheet { width:100%; max-height:100dvh; height:100dvh; border-radius:0; }
+        .job-details-topbar { padding:calc(12px + env(safe-area-inset-top)) 18px 12px; }
+        .job-details-content { padding:22px 18px; }
+        .job-details-content h2 { font-size:23px; }
+        .job-details-footer { padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
       }
       @media (min-width:761px) { .mobile-bottom-nav,.mobile-job-cards { display:none !important; } }
     `}</style>
