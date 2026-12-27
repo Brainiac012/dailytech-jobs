@@ -38,4 +38,6 @@ jobs:
           DAILYTECH_SECRET: ${{ secrets.DAILYTECH_SECRET }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_URL: https://ighvzjmpqrmbbhhgdlma.supabase.co
+          USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
+          USAJOBS_USER_AGENT_EMAIL: brainempire89@gmail.com
         run: python scripts/collect_jobs.py
