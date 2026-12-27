@@ -143,7 +143,18 @@ US_MARKERS = [
     "mountain view", "palo alto", " Menlo Park".strip()
 ]
 US_STATES = re.compile(r"\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b", re.I)
-SOFTWARE_TERMS = re.compile(r"software|frontend|front-end|backend|back-end|full.?stack|developer|platform engineer|mobile engineer|ios engineer|android engineer|site reliability|sre|devops engineer", re.I)
+# Keep this title filter broad enough to cover the software-role families used by our keyword feeds.
+# Avoid generic "engineer" matching, which would admit unrelated mechanical/civil roles.
+SOFTWARE_TERMS = re.compile(
+    r"software|frontend|front-end|backend|back-end|full.?stack|developer|"
+    r"platform engineer|mobile engineer|ios engineer|android engineer|"
+    r"site reliability|\bsre\b|devops|cloud engineer|infrastructure engineer|"
+    r"security engineer|cybersecurity engineer|qa automation|test automation|"
+    r"software test engineer|quality assurance engineer|machine learning|"
+    r"\bai engineer\b|data engineer|database engineer|systems engineer|"
+    r"software architect|engineering manager",
+    re.I
+)
 
 SOFTWARE_ROLE_SEARCHES = (
     "software engineer", "software developer", "frontend developer",
