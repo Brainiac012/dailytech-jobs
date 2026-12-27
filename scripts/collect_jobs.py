@@ -956,10 +956,13 @@ def validate_collected_jobs(jobs):
 
 
 
-RETENTION_START = datetime(2026, 12, 20, tzinfo=timezone.utc)
+RETENTION_DAYS = 14
+
+def retention_cutoff():
+    return datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
 
 def filter_recent_jobs(jobs):
-    cutoff = RETENTION_START
+    cutoff = retention_cutoff()
     recent = []
     removed_old = 0
     removed_undated = 0
@@ -977,8 +980,8 @@ def filter_recent_jobs(jobs):
         recent.append(job)
 
     print(
-        f"December 20, 2026+ retention: keeping {len(recent)} jobs; "
-        f"removing {removed_old} jobs posted before December 20 and {removed_undated} undated jobs."
+        f"Rolling {RETENTION_DAYS}-day retention: keeping {len(recent)} jobs; "
+        f"removing {removed_old} jobs older than {RETENTION_DAYS} days and {removed_undated} undated jobs."
     )
     return recent
 
@@ -1046,14 +1049,14 @@ def prune_supabase_jobs():
     if not secret_key:
         raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
 
-    cutoff = RETENTION_START.isoformat()
+    cutoff = retention_cutoff().isoformat()
     headers = {
         "apikey": secret_key,
         "Authorization": f"Bearer {secret_key}",
         "Prefer": "return=minimal"
     }
 
-    for filter_value, label in ((f"lt.{cutoff}", "posted before December 20, 2026"), ("is.null", "without a posting date")):
+    for filter_value, label in ((f"lt.{cutoff}", f"posted more than {RETENTION_DAYS} days ago"), ("is.null", "without a posting date")):
         endpoint = f"{project_url}/rest/v1/jobs?posted_at={quote(filter_value, safe='.')}"
         request = urllib.request.Request(endpoint, headers=headers, method="DELETE")
         try:
