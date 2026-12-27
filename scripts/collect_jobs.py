@@ -279,162 +279,158 @@ def usajobs_jobs():
 
 
 def yubhub_jobs():
-    """Import US software roles from YubHub's free CC BY 4.0 public search API."""
+    """Import US software roles from YubHub's free CC BY 4.0 engineering JSON feed."""
     source = "YubHub"
-    searches = SOFTWARE_ROLE_SEARCHES
-    results = []
-    seen = set()
-    failed = []
-    raw_counts = {}
-
-    def extract_items(payload):
-        if isinstance(payload, list):
-            return payload
-        if not isinstance(payload, dict):
-            return []
-        for key in ("jobs", "data", "results", "items"):
-            value = payload.get(key)
-            if isinstance(value, list):
-                return value
-            if isinstance(value, dict):
-                for nested_key in ("jobs", "items", "results"):
-                    nested = value.get(nested_key)
-                    if isinstance(nested, list):
-                        return nested
+    # YubHub refreshes public feeds hourly; avoid repeatedly downloading the same cached feed.
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and datetime.now(timezone.utc).minute >= 5:
+        print(f"{source}: skipped — public feed is refreshed hourly; next scheduled poll is at the top of the hour.")
         return []
 
-    def country_name(value):
-        if isinstance(value, dict):
-            return str(value.get("name") or value.get("identifier") or value.get("value") or "").strip()
-        return str(value or "").strip()
+    results = []
+    seen = set()
+    try:
+        payload = get_json("https://feeds.yubhub.co/facet/category/engineering.json")
 
-    for search_index, keyword in enumerate(searches):
-        try:
-            params = urlencode({
-                "q": keyword,
-                "country": "US",
-                "perPage": 100,
-                "page": 1,
-                "sort": "recent"
-            })
-            payload = get_json(f"https://api.yubhub.co/search?{params}")
-            items = extract_items(payload)
-            raw_counts[keyword] = len(items)
-            if not items and isinstance(payload, dict) and not any(
-                key in payload for key in ("jobs", "data", "results", "items")
-            ):
-                raise ValueError(
-                    "Unexpected YubHub response structure: " +
-                    ", ".join(str(k) for k in list(payload.keys())[:12])
-                )
+        def extract_items(value):
+            if isinstance(value, list):
+                return value
+            if not isinstance(value, dict):
+                return []
+            for key in ("@graph", "jobs", "data", "results", "items", "itemListElement"):
+                nested = value.get(key)
+                if isinstance(nested, list):
+                    return nested
+                if isinstance(nested, dict):
+                    found = extract_items(nested)
+                    if found:
+                        return found
+            return []
 
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                # Some API responses wrap the posting in a nested job object.
-                if isinstance(item.get("job"), dict):
-                    item = {**item, **item["job"]}
-                title = str(item.get("title") or item.get("name") or item.get("jobTitle") or "").strip()
-                company_obj = item.get("hiringOrganization") or item.get("company") or item.get("organization") or {}
-                if isinstance(company_obj, list):
-                    company_obj = company_obj[0] if company_obj else {}
-                company = (
-                    company_obj.get("name", "") if isinstance(company_obj, dict)
-                    else str(company_obj or "")
-                ).strip()
-                if not title or not company or not SOFTWARE_TERMS.search(title):
-                    continue
+        def as_text(value):
+            if isinstance(value, dict):
+                return str(value.get("name") or value.get("value") or value.get("identifier") or "").strip()
+            return str(value or "").strip()
 
-                raw_locations = item.get("jobLocation") or item.get("locations") or []
-                if isinstance(raw_locations, (dict, str)):
-                    raw_locations = [raw_locations]
-                location_parts = []
-                has_us = False
-                for loc in raw_locations:
-                    if isinstance(loc, str):
-                        place = loc.strip()
-                        if place and place not in location_parts:
-                            location_parts.append(place)
-                        if is_us_location(place):
-                            has_us = True
-                        continue
-                    if not isinstance(loc, dict):
-                        continue
-                    address = loc.get("address") or loc.get("location") or {}
-                    if isinstance(address, str):
-                        place = address.strip()
-                        if place and place not in location_parts:
-                            location_parts.append(place)
-                        if is_us_location(place):
-                            has_us = True
-                        continue
-                    if not isinstance(address, dict):
-                        address = {}
-                    country = country_name(address.get("addressCountry") or loc.get("country"))
-                    if country.lower() in {"us", "usa", "united states", "united states of america"}:
-                        has_us = True
-                    city = address.get("addressLocality") or loc.get("city") or ""
-                    region = address.get("addressRegion") or loc.get("state") or ""
-                    place = ", ".join(str(x).strip() for x in (city, region, country) if str(x).strip())
+        items = extract_items(payload)
+        if not items:
+            keys = ", ".join(str(k) for k in payload.keys()) if isinstance(payload, dict) else type(payload).__name__
+            raise ValueError(f"Unexpected YubHub engineering feed structure: {keys}")
+
+        raw_count = len(items)
+        rejected = {"title": 0, "company": 0, "location": 0, "url": 0, "role": 0}
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            # Schema.org ItemList feeds may wrap each JobPosting in an "item" property.
+            item = entry.get("item") if isinstance(entry.get("item"), dict) else entry
+            title = as_text(item.get("title") or item.get("name") or item.get("jobTitle"))
+            company_obj = item.get("hiringOrganization") or item.get("company") or item.get("organization") or {}
+            if isinstance(company_obj, list):
+                company_obj = company_obj[0] if company_obj else {}
+            company = as_text(company_obj.get("name") if isinstance(company_obj, dict) else company_obj)
+            if not title:
+                rejected["title"] += 1
+                continue
+            if not company:
+                rejected["company"] += 1
+                continue
+            if not SOFTWARE_TERMS.search(title):
+                rejected["role"] += 1
+                continue
+
+            raw_locations = item.get("jobLocation") or item.get("locations") or []
+            if isinstance(raw_locations, (dict, str)):
+                raw_locations = [raw_locations]
+            location_parts = []
+            has_us = False
+            for loc in raw_locations:
+                if isinstance(loc, str):
+                    place = loc.strip()
                     if place and place not in location_parts:
                         location_parts.append(place)
-
-                if not location_parts:
-                    fallback_location = item.get("location") or item.get("jobLocationText") or ""
-                    if isinstance(fallback_location, str) and fallback_location.strip():
-                        location_parts.append(fallback_location.strip())
-                location = "; ".join(location_parts)
-                if not has_us and not is_us_location(location):
+                    has_us = has_us or is_us_location(place)
                     continue
-
-                application_url = str(
-                    item.get("x-apply-url") or item.get("applyUrl") or
-                    item.get("application_url") or item.get("url") or ""
-                ).strip()
-                if not application_url.startswith(("http://", "https://")) or application_url in seen:
+                if not isinstance(loc, dict):
                     continue
-                seen.add(application_url)
+                address = loc.get("address") or loc.get("location") or {}
+                if isinstance(address, str):
+                    place = address.strip()
+                    if place and place not in location_parts:
+                        location_parts.append(place)
+                    has_us = has_us or is_us_location(place)
+                    continue
+                if not isinstance(address, dict):
+                    address = {}
+                country = as_text(address.get("addressCountry") or loc.get("country"))
+                city = as_text(address.get("addressLocality") or loc.get("city"))
+                region = as_text(address.get("addressRegion") or loc.get("state"))
+                if country.casefold() in {"us", "usa", "united states", "united states of america"}:
+                    has_us = True
+                place = ", ".join(x for x in (city, region, country) if x)
+                if place and place not in location_parts:
+                    location_parts.append(place)
 
-                arrangement = str(
-                    item.get("x-work-arrangement") or item.get("workArrangement") or
-                    item.get("employmentType") or ""
-                ).lower()
-                remote = str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" or "remote" in arrangement
-                description = clean_text(item.get("description") or item.get("description_text") or "")
-                results.append({
-                    "company_name": company,
-                    "job_title": title,
-                    "location_country": location or "United States",
-                    "work_mode": "Remote" if remote else classify_mode(location, arrangement),
-                    "application_url": application_url,
-                    "job_description": description[:1200] or "See the employer's original posting for the full job description.",
-                    "source_name": source,
-                    "posted_at": item.get("datePosted") or item.get("date_posted") or item.get("publishedAt") or item.get("firstSeen"),
-                    "experience_level": item.get("x-experience-level") or item.get("experienceLevel") or "Not specified",
-                    "sponsorship_status": "Not disclosed — check employer listing",
-                    "work_authorization": "Not disclosed — check employer listing"
-                })
-        except Exception as exc:
-            failed.append(f"{keyword}: {exc}")
-            print(f"{source} ({keyword}): FAILED — {exc}")
-        # YubHub documents a 30-request/minute limit for /search.
-        if search_index < len(searches) - 1:
-            time.sleep(2.1)
+            fallback_location = item.get("location") or item.get("jobLocationText") or ""
+            if isinstance(fallback_location, dict):
+                fallback_location = as_text(fallback_location)
+            if not location_parts and str(fallback_location).strip():
+                location_parts.append(str(fallback_location).strip())
+            location = "; ".join(location_parts)
+            if not has_us and not is_us_location(location):
+                rejected["location"] += 1
+                continue
 
-    status = "success" if results or not failed else "failed"
-    BOARD_REPORT.append({
-        "source": source,
-        "board": "Free public search API (CC BY 4.0)",
-        "status": status,
-        "jobs": len(results),
-        "error": "; ".join(failed) if failed else None
-    })
-    print(
-        f"{source}: collected {len(results)} US software jobs from {len(searches)} searches; "
-        f"raw matches by search: {raw_counts}; failed searches: {len(failed)}."
-    )
+            application_url = str(
+                item.get("x-apply-url") or item.get("applyUrl") or
+                item.get("application_url") or item.get("url") or ""
+            ).strip()
+            if not application_url.startswith(("http://", "https://")):
+                rejected["url"] += 1
+                continue
+            if application_url in seen:
+                continue
+            seen.add(application_url)
+
+            arrangement = as_text(
+                item.get("x-work-arrangement") or item.get("workArrangement") or
+                item.get("employmentType") or ""
+            ).lower()
+            remote = str(item.get("jobLocationType") or "").upper() == "TELECOMMUTE" or "remote" in arrangement
+            description = clean_text(item.get("description") or item.get("description_text") or "")
+            results.append({
+                "company_name": company,
+                "job_title": title,
+                "location_country": location or "United States",
+                "work_mode": "Remote" if remote else classify_mode(location, arrangement),
+                "application_url": application_url,
+                "job_description": description[:1200] or "See the employer's original posting for the full job description.",
+                "source_name": source,
+                "posted_at": item.get("datePosted") or item.get("date_posted") or item.get("publishedAt") or item.get("firstSeen"),
+                "experience_level": item.get("x-experience-level") or item.get("experienceLevel") or "Not specified",
+                "sponsorship_status": "Not disclosed — check employer listing",
+                "work_authorization": "Not disclosed — check employer listing"
+            })
+
+        BOARD_REPORT.append({
+            "source": source,
+            "board": "Public engineering JSON feed (CC BY 4.0)",
+            "status": "success",
+            "jobs": len(results)
+        })
+        print(
+            f"{source}: read {raw_count} engineering feed entries; accepted {len(results)} US software jobs; "
+            f"rejected by field {rejected}."
+        )
+    except Exception as exc:
+        BOARD_REPORT.append({
+            "source": source,
+            "board": "Public engineering JSON feed (CC BY 4.0)",
+            "status": "failed",
+            "jobs": 0,
+            "error": str(exc)
+        })
+        print(f"{source}: FAILED — {exc}")
     return results
-
 
 def striderecruit_jobs():
     """Import US software roles from StrideRecruit's free, allow-listed public jobs API."""
@@ -1449,8 +1445,7 @@ def main():
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
     collected.extend(usajobs_jobs())
     collected.extend(yubhub_jobs())
-    collected.extend(striderecruit_jobs())
-    collected.extend(remoteok_jobs())
+    # StrideRecruit is disabled until its public endpoint is independently verified; it returned HTTP 503 for every query.\n    collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
     collected.extend(jobs_every_hour_jobs())
