@@ -676,7 +676,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           </div>}
         </>}
       </section>}
-      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : <div style={{...jobTableWrap, maxWidth:"none"}}>
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : <div className="desktop-job-table" style={{...jobTableWrap, maxWidth:"none"}}>
         <table style={jobTable}>
           <thead><tr>
             {role === "admin" && <th style={jobTh}><input aria-label="Select all visible jobs" type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} /></th>}
@@ -701,6 +701,25 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       </div>}
 
       </>}
+            {visibleJobs.length > 0 && <div className="mobile-job-cards">
+        {visibleJobs.map(job => {
+          const description = (job.job_description || "Visit the employer website for the full description.").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+          const expanded = expandedDescriptionUrls.includes(job.application_url);
+          return <article className="mobile-job-card" key={job.application_url}>
+            <div className="mobile-card-heading"><strong>{job.company_name}</strong>{isNewToday(job.posted_at, job.source_name) && <span>NEW</span>}</div>
+            <h3>{job.job_title}</h3>
+            <div className="mobile-job-meta"><span>{job.location_country || "United States"}</span><span>{job.work_mode || "Not specified"}</span><span>{formatJobDate(job.posted_at, job.source_name)}</span></div>
+            <p>{expanded ? description : description.slice(0, 160) + (description.length > 160 ? "…" : "")}
+              {description.length > 160 && <button type="button" onClick={() => setExpandedDescriptionUrls(current => expanded ? current.filter(url => url !== job.application_url) : [...current, job.application_url])}>{expanded ? "Show less" : "Read more"}</button>}
+            </p>
+            <div className="mobile-job-actions">
+              {role === "admin" && <label><input type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={() => toggleJobSelection(job.application_url)} /> Select</label>}
+              <button type="button" onClick={() => toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving…" : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button>
+              <a href={job.application_url} target="_blank" rel="noreferrer">Apply now ↗</a>
+            </div>
+          </article>;
+        })}
+      </div>}
       {activeSection==="alerts" && <>
         <section style={{...panel,maxWidth:"none",marginBottom:18}}>
           <p style={eyebrow}>PERSONALIZED NOTIFICATIONS</p><h2 style={{marginTop:0}}>Create a job alert</h2>
@@ -777,6 +796,50 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
       {activeSection==="settings" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PREFERENCES</p><h2>Settings</h2><p style={muted}>Account and notification preferences will be managed here.</p></section>}
       </div>
     </section>
+    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      {[
+        {id:"dashboard",label:"Home",symbol:"⌂",path:"/"},
+        {id:"find-jobs",label:"Jobs",symbol:"⌕",path:"/jobs"},
+        {id:"saved-jobs",label:"Saved",symbol:"♡",path:"/saved-jobs"},
+        {id:"alerts",label:"Alerts",symbol:"♧",path:"/alerts"},
+        {id:"applications",label:"Bids",symbol:"▤",path:"/applications"}
+      ].map(item => <button key={item.id} type="button" className={activeSection === item.id ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => router.push(item.path)}>
+        <span className="mobile-nav-icon">{item.symbol}</span><span>{item.label}</span>
+        {item.id === "saved-jobs" && savedJobUrls.length > 0 && <i>{savedJobUrls.length}</i>}
+      </button>)}
+    </nav>
+    <style jsx global>{`
+      @media (max-width: 760px) {
+        aside { display:none !important; }
+        .desktop-job-table { display:none !important; }
+        .mobile-job-cards { display:grid; gap:12px; margin-bottom:22px; }
+        .mobile-job-card { background:#fff; border:1px solid #e4e9f2; border-radius:16px; padding:16px; box-shadow:0 5px 18px rgba(16,27,53,.04); min-width:0; }
+        .mobile-card-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; color:#315ede; font-size:12px; }
+        .mobile-card-heading span { background:#e7f7ee; color:#176b45; border-radius:20px; padding:4px 7px; font-size:9px; }
+        .mobile-job-card h3 { font-size:17px; line-height:1.35; margin:9px 0 11px; color:#14213d; overflow-wrap:anywhere; }
+        .mobile-job-meta { display:flex; flex-wrap:wrap; gap:6px; }
+        .mobile-job-meta span { background:#f3f6fc; color:#59657b; padding:6px 8px; border-radius:7px; font-size:10px; }
+        .mobile-job-card p { color:#68758d; font-size:12px; line-height:1.6; margin:12px 0; overflow-wrap:anywhere; }
+        .mobile-job-card p button { border:0; background:transparent; color:#315ede; font-weight:800; padding-left:5px; }
+        .mobile-job-actions { display:flex; align-items:center; gap:8px; border-top:1px solid #edf0f5; padding-top:12px; }
+        .mobile-job-actions button,.mobile-job-actions a { min-height:40px; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; padding:0 13px; font-size:12px; font-weight:800; }
+        .mobile-job-actions button { background:#fff; border:1px solid #d9e1f1; color:#315ede; }
+        .mobile-job-actions a { flex:1; background:#315ede; color:#fff; text-decoration:none; }
+        .mobile-job-actions label { font-size:11px; display:flex; align-items:center; gap:4px; }
+        header { padding:15px 16px !important; }
+        header h1 { font-size:20px !important; }
+        header > span { display:none; }
+        div[style*="maxWidth: 1120px"] { padding:18px 14px 100px !important; }
+        div[style*="repeat(auto-fit,minmax(130px,1fr))"] { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+        div[style*="repeat(auto-fit,minmax(210px,1fr))"] { grid-template-columns:1fr !important; }
+        .mobile-bottom-nav { position:fixed; z-index:1000; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(5,1fr); padding:8px 5px calc(8px + env(safe-area-inset-bottom)); background:rgba(255,255,255,.97); border-top:1px solid #e5eaf2; box-shadow:0 -6px 22px rgba(16,27,53,.08); backdrop-filter:blur(12px); }
+        .mobile-nav-item { position:relative; border:0; background:transparent; color:#7c879b; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10px; font-weight:700; padding:4px 0; }
+        .mobile-nav-icon { font-size:20px; line-height:1.2; }
+        .mobile-nav-item.active { color:#315ede; }
+        .mobile-nav-item i { position:absolute; top:0; right:15%; background:#315ede; color:white; border-radius:20px; font-size:9px; font-style:normal; padding:2px 5px; }
+      }
+      @media (min-width:761px) { .mobile-bottom-nav,.mobile-job-cards { display:none !important; } }
+    `}</style>
   </main>;
 }
 
