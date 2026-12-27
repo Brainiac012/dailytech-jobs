@@ -1445,7 +1445,8 @@ def main():
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
     collected.extend(usajobs_jobs())
     collected.extend(yubhub_jobs())
-    # StrideRecruit is disabled until its public endpoint is independently verified; it returned HTTP 503 for every query.\n    collected.extend(remoteok_jobs())
+    # StrideRecruit is disabled until its public endpoint is independently verified; it returned HTTP 503 for every query.
+    collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
     collected.extend(jobs_every_hour_jobs())
