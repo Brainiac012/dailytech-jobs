@@ -202,10 +202,18 @@ def usajobs_jobs():
                 title = str(item.get("PositionTitle") or "").strip()
                 agency = str(item.get("OrganizationName") or item.get("DepartmentName") or "").strip()
                 location = str(item.get("PositionLocationDisplay") or "").strip()
+                position_locations = item.get("PositionLocation") or []
+                has_us_location = any(
+                    isinstance(loc, dict)
+                    and str(loc.get("CountryCode") or "").strip().lower() in {"united states", "us", "usa"}
+                    for loc in position_locations
+                )
                 job_url = str(item.get("PositionURI") or "").strip()
                 if not title or not agency or not job_url:
                     continue
-                if not SOFTWARE_TERMS.search(title) or not is_us_location(location):
+                if not SOFTWARE_TERMS.search(title):
+                    continue
+                if not (has_us_location or is_us_location(location)):
                     continue
                 if job_url in seen:
                     continue
