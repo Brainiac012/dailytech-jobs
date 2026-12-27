@@ -145,6 +145,21 @@ US_MARKERS = [
 US_STATES = re.compile(r"\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b", re.I)
 SOFTWARE_TERMS = re.compile(r"software|frontend|front-end|backend|back-end|full.?stack|developer|platform engineer|mobile engineer|ios engineer|android engineer|site reliability|sre|devops engineer", re.I)
 
+SOFTWARE_ROLE_SEARCHES = (
+    "software engineer", "software developer", "frontend developer",
+    "backend developer", "full stack developer", "front end engineer",
+    "back end engineer", "react developer", "react native developer",
+    "python developer", "java developer", "javascript developer",
+    "typescript developer", "node.js developer", ".net developer",
+    "c++ developer", "go developer", "php developer",
+    "ruby on rails developer", "mobile app developer", "android developer",
+    "ios developer", "cloud engineer", "platform engineer",
+    "infrastructure engineer", "security engineer", "qa automation engineer",
+    "machine learning engineer", "ai engineer", "data engineer",
+    "database engineer", "systems engineer", "software architect",
+    "engineering manager", "devops engineer", "site reliability engineer",
+)
+
 def get_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": "DailyTechJobs/1.0 contact: public job feed collector"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
@@ -174,13 +189,14 @@ def usajobs_jobs():
         "Authorization-Key": api_key,
         "Accept": "application/json"
     }
-    keywords = ("software", "software engineer", "software developer", "software development", "devops")
+    keywords = SOFTWARE_ROLE_SEARCHES
     results = []
     seen = set()
     failed_queries = []
 
     for keyword in keywords:
         try:
+            time.sleep(0.25)
             params = urlencode({
                 "Keyword": keyword,
                 "DatePosted": RETENTION_DAYS,
@@ -265,44 +281,7 @@ def usajobs_jobs():
 def yubhub_jobs():
     """Import US software roles from YubHub's free CC BY 4.0 public search API."""
     source = "YubHub"
-    searches = (
-        "software engineer",
-        "software developer",
-        "frontend developer",
-        "backend developer",
-        "full stack developer",
-        "front end engineer",
-        "back end engineer",
-        "react developer",
-        "react native developer",
-        "python developer",
-        "java developer",
-        "javascript developer",
-        "typescript developer",
-        "node.js developer",
-        ".net developer",
-        "c++ developer",
-        "go developer",
-        "php developer",
-        "ruby on rails developer",
-        "mobile app developer",
-        "android developer",
-        "ios developer",
-        "cloud engineer",
-        "platform engineer",
-        "infrastructure engineer",
-        "security engineer",
-        "qa automation engineer",
-        "machine learning engineer",
-        "ai engineer",
-        "data engineer",
-        "database engineer",
-        "systems engineer",
-        "software architect",
-        "engineering manager",
-        "devops engineer",
-        "site reliability engineer",
-    )
+    searches = SOFTWARE_ROLE_SEARCHES
     results = []
     seen = set()
     failed = []
@@ -460,20 +439,14 @@ def yubhub_jobs():
 def striderecruit_jobs():
     """Import US software roles from StrideRecruit's free, allow-listed public jobs API."""
     source = "StrideRecruit"
-    searches = (
-        "software engineer",
-        "software developer",
-        "frontend developer",
-        "backend developer",
-        "full stack developer",
-        "devops engineer",
-    )
+    searches = SOFTWARE_ROLE_SEARCHES
     results = []
     seen = set()
     failed = []
 
     for keyword in searches:
         try:
+            time.sleep(0.25)
             params = urlencode({"q": keyword, "country": "US", "limit": 50})
             payload = get_json(f"https://striderecruit.com/api/v1/public/jobs?{params}")
             jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
@@ -731,11 +704,12 @@ def himalayas_jobs():
         print(f"{source}: skipped outside the hourly scheduled window.")
         return []
 
-    searches = ("software engineer", "software developer", "backend developer")
+    searches = SOFTWARE_ROLE_SEARCHES
     results = []
     seen = set()
     try:
         for keyword in searches:
+            time.sleep(0.25)
             url = (
                 "https://himalayas.app/jobs/api/search?"
                 + urlencode({
