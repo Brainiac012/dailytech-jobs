@@ -444,87 +444,117 @@ def yubhub_jobs():
     return results
 
 def striderecruit_jobs():
-    """Import US software roles from StrideRecruit's free, allow-listed public jobs API."""
+    """Import US software roles from StrideRecruit's current allow-listed public API."""
     source = "StrideRecruit"
-    searches = SOFTWARE_ROLE_SEARCHES
+    # StrideRecruit caches for 15 minutes and allows 60 requests/minute per IP.
+    # Poll once per hour and stay well below the rate limit.
+    now = datetime.now(timezone.utc)
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and now.minute >= 5:
+        BOARD_REPORT.append({"source": source, "board": "Allow-listed public API", "status": "skipped", "jobs": 0,
+                             "error": "Hourly polling window; API cache is 15 minutes."})
+        print(f"{source}: skipped outside the hourly scheduled window.")
+        return []
+
+    searches = (
+        "software engineer", "software developer", "software development",
+        "frontend engineer", "front end developer", "backend engineer",
+        "back end developer", "full stack engineer", "full stack developer",
+        "platform engineer", "site reliability engineer", "DevOps engineer",
+        "cloud engineer", "mobile engineer", "iOS engineer", "Android engineer",
+        "data engineer", "machine learning engineer", "AI engineer",
+        "QA automation engineer"
+    )
     results = []
     seen = set()
     failed = []
+    successful_queries = 0
 
     for keyword in searches:
         try:
-            time.sleep(0.25)
-            params = urlencode({"q": keyword, "country": "US", "limit": 50})
+            time.sleep(1.1)
+            params = urlencode({"q": keyword, "country": "US", "posted": "30", "limit": 50})
             payload = get_json(f"https://striderecruit.com/api/v1/public/jobs?{params}")
             jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
             if not isinstance(jobs, list):
                 raise ValueError("Unexpected StrideRecruit response: jobs is not a list.")
+            successful_queries += 1
 
             for item in jobs:
                 if not isinstance(item, dict):
                     continue
-                title = str(item.get("title") or item.get("jobTitle") or "").strip()
-                company_obj = item.get("company") or item.get("employer") or {}
-                company = (
-                    company_obj.get("name", "") if isinstance(company_obj, dict)
-                    else str(company_obj or "")
-                ).strip()
-                location_obj = item.get("location") or item.get("locations") or ""
-                if isinstance(location_obj, dict):
-                    location = ", ".join(str(location_obj.get(k) or "").strip()
-                                         for k in ("city", "region", "country") if location_obj.get(k))
-                elif isinstance(location_obj, list):
-                    location = "; ".join(
-                        str(x.get("name") or x.get("city") or x.get("country") or "").strip()
-                        if isinstance(x, dict) else str(x).strip() for x in location_obj
-                    )
-                else:
-                    location = str(location_obj).strip()
-                country = str(item.get("country") or "").strip()
-                if country and country not in location:
-                    location = f"{location}, {country}".strip(", ")
-                if not title or not company or not SOFTWARE_TERMS.search(title):
-                    continue
-                if not is_us_location(location) and country.upper() not in {"US", "USA", "UNITED STATES"}:
+                title = str(item.get("title") or "").strip()
+                company = str(item.get("employer") or "").strip()
+                country_code = str(item.get("countryCode") or "").strip().upper()
+                city = str(item.get("city") or "").strip()
+                location = f"{city}, United States" if city else "United States"
+                if country_code != "US" or not title or not company or not SOFTWARE_TERMS.search(title):
                     continue
 
-                application_url = str(item.get("applyUrl") or item.get("apply_url") or item.get("url") or "").strip()
+                application_url = str(item.get("applyUrl") or "").strip()
                 if not application_url.startswith(("http://", "https://")) or application_url in seen:
                     continue
                 seen.add(application_url)
 
-                mode = str(item.get("mode") or item.get("workMode") or item.get("work_arrangement") or "").lower()
-                remote = "remote" in mode
+                source_obj = item.get("source") or {}
+                source_key = str(source_obj.get("key") or "").strip().lower() if isinstance(source_obj, dict) else ""
+                source_labels = {
+                    "usajobs": "USAJOBS",
+                    "jobtech": "JobTech Dev",
+                    "jobicy": "Jobicy",
+                    "employer": "StrideRecruit"
+                }
+                source_name = source_labels.get(source_key)
+                if not source_name:
+                    continue
+
+                description = clean_text(item.get("description") or "")
+                # StrideRecruit's Jobicy licence permits only the supplied short excerpt (max 55 words).
+                if source_key == "jobicy" and description:
+                    description = " ".join(description.split()[:55])
+
+                work_mode = str(item.get("workMode") or "").strip().lower()
+                if work_mode == "remote":
+                    mode = "Remote"
+                elif work_mode == "hybrid":
+                    mode = "Hybrid"
+                elif work_mode in {"onsite", "on-site"}:
+                    mode = "On-site"
+                else:
+                    mode = classify_mode(location)
+
                 results.append({
                     "company_name": company,
                     "job_title": title,
-                    "location_country": location or "United States",
-                    "work_mode": "Remote" if remote else classify_mode(location, mode),
+                    "location_country": location,
+                    "work_mode": mode,
                     "application_url": application_url,
-                    "job_description": "See the original listing for the full job description.",
-                    "source_name": source,
-                    "posted_at": item.get("postedAt") or item.get("posted_at") or item.get("datePosted") or item.get("createdAt"),
-                    "experience_level": item.get("level") or item.get("experienceLevel") or "Not specified",
-                    "sponsorship_status": "Not disclosed — check employer listing",
-                    "work_authorization": "Not disclosed — check employer listing"
+                    "job_description": description[:1200] or "See the original source listing for the full job description.",
+                    "source_name": source_name,
+                    "posted_at": item.get("postedAt"),
+                    "experience_level": item.get("level") or "Not specified",
+                    "sponsorship_status": "Disclosed only when explicitly stated by the original source",
+                    "work_authorization": "Check the original employer or source listing"
                 })
         except Exception as exc:
             failed.append(f"{keyword}: {exc}")
             print(f"{source} ({keyword}): FAILED — {exc}")
+            # Stop rather than repeatedly hitting an unavailable or rate-limited API.
+            if isinstance(exc, HTTPError) and exc.code in (429, 503):
+                break
 
+    status = "success" if successful_queries else "failed"
     BOARD_REPORT.append({
         "source": source,
-        "board": "Free public API (allow-listed sources)",
-        "status": "success" if results or not failed else "failed",
+        "board": "Allow-listed public API (USAJOBS, JobTech Dev, Jobicy and first-party employer posts)",
+        "status": status,
         "jobs": len(results),
         "error": "; ".join(failed) if failed else None
     })
     print(
-        f"{source}: collected {len(results)} US software jobs from {len(searches)} searches; "
+        f"{source}: collected {len(results)} US software jobs from {successful_queries}/{len(searches)} searches; "
         f"failed searches: {len(failed)}."
     )
     return results
-
 
 def remoteok_jobs():
     """Import verified US software roles from Remote OK's public API."""
@@ -1456,7 +1486,7 @@ def main():
     # Add multi-employer job-board feeds alongside direct employer ATS feeds.
     collected.extend(usajobs_jobs())
     collected.extend(yubhub_jobs())
-    # StrideRecruit is disabled until its public endpoint is independently verified; it returned HTTP 503 for every query.
+    collected.extend(striderecruit_jobs())
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
