@@ -443,6 +443,93 @@ def yubhub_jobs():
         print(f"{source}: FAILED — {exc}")
     return results
 
+def remote_first_jobs():
+    """Import US remote software jobs from Remote First Jobs' free public API."""
+    source = "Remote First Jobs"
+    now = datetime.now(timezone.utc)
+    # The free API refreshes every 10 minutes. Poll at most once per 10-minute window.
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and now.minute % 10 >= 5:
+        BOARD_REPORT.append({"source": source, "board": "Free public API", "status": "skipped", "jobs": 0,
+                             "error": "Ten-minute polling window; free API data is delayed by 24 hours."})
+        print(f"{source}: skipped outside the 10-minute polling window.")
+        return []
+
+    requests_to_make = [
+        ("category", "software-development", page) for page in range(5)
+    ] + [
+        ("query", "software engineer", 0),
+        ("query", "frontend engineer", 0),
+        ("query", "backend engineer", 0)
+    ]
+    results = []
+    seen = set()
+    failed = []
+    successful = 0
+
+    for filter_name, filter_value, page in requests_to_make:
+        try:
+            params = {filter_name: filter_value, "page": page}
+            payload = get_json("https://remotefirstjobs.com/api/search-jobs?" + urlencode(params))
+            items = payload.get("jobs", []) if isinstance(payload, dict) else []
+            if not isinstance(items, list):
+                raise ValueError("Unexpected Remote First Jobs response: jobs is not a list.")
+            successful += 1
+
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or "").strip()
+                company = str(item.get("company_name") or "").strip()
+                if not title or not company or not SOFTWARE_TERMS.search(title):
+                    continue
+
+                locations = item.get("locations") or []
+                if isinstance(locations, str):
+                    locations = [locations]
+                location_parts = [str(value).strip() for value in locations if str(value).strip()]
+                if not any(is_us_location(value) for value in location_parts):
+                    continue
+
+                # The free plan requires each listing and Apply action to link to its Remote First Jobs page.
+                job_url = str(item.get("url") or "").strip()
+                if not job_url.startswith(("http://", "https://")) or job_url in seen:
+                    continue
+                seen.add(job_url)
+
+                description = clean_text(item.get("description") or "")
+                seniority = str(item.get("seniority") or "Not specified").strip()
+                results.append({
+                    "company_name": company,
+                    "job_title": title,
+                    "location_country": "; ".join(location_parts),
+                    "work_mode": "Remote",
+                    "application_url": job_url,
+                    "job_description": description[:1200] or "Open the Remote First Jobs listing for the full description and employer application link.",
+                    "source_name": source,
+                    "posted_at": item.get("published_at"),
+                    "experience_level": seniority,
+                    "sponsorship_status": "Not disclosed — check the original employer listing",
+                    "work_authorization": "Check the eligible countries on the original listing"
+                })
+        except Exception as exc:
+            failed.append(f"{filter_name}={filter_value}, page {page}: {exc}")
+            print(f"{source} ({filter_name}={filter_value}, page {page}): FAILED — {exc}")
+
+    status = "success" if successful else "failed"
+    BOARD_REPORT.append({
+        "source": source,
+        "board": "Free public API (software-development category + role searches)",
+        "status": status,
+        "jobs": len(results),
+        "error": "; ".join(failed) if failed else None
+    })
+    print(
+        f"{source}: collected {len(results)} US software jobs from {successful}/{len(requests_to_make)} requests; "
+        f"failed requests: {len(failed)}."
+    )
+    return results
+
+
 def striderecruit_jobs():
     """Import US software roles from StrideRecruit's current allow-listed public API."""
     source = "StrideRecruit"
@@ -1487,6 +1574,7 @@ def main():
     collected.extend(usajobs_jobs())
     collected.extend(yubhub_jobs())
     collected.extend(striderecruit_jobs())
+    collected.extend(remote_first_jobs())
     collected.extend(remoteok_jobs())
     collected.extend(jobicy_jobs())
     collected.extend(himalayas_jobs())
