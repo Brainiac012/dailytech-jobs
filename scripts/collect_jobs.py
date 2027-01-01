@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "public" / "jobs.json"
 TIMEOUT = 25
 BOARD_REPORT = []
+QUALITY_COUNTS = {}
 
 # Public ATS board endpoints. Add more employer board slugs as they are verified.
 GREENHOUSE_BOARDS = [
@@ -1470,6 +1471,13 @@ def validate_collected_jobs(jobs):
         else:
             broken_links += 1
 
+    QUALITY_COUNTS.update({
+        "invalid_removed": rejected,
+        "duplicates_removed": duplicates,
+        "broken_links_removed": broken_links,
+        "future_dates_rejected": future_dates,
+        "undated_seen": undated,
+    })
     print(
         f"Listing validation: {len(valid)} accepted; {rejected} rejected; "
         f"{duplicates} duplicates removed; {broken_links} broken application links removed; "
@@ -1504,6 +1512,8 @@ def filter_recent_jobs(jobs):
         job["posted_at"] = normalized
         recent.append(job)
 
+    QUALITY_COUNTS["old_removed"] = removed_old
+    QUALITY_COUNTS["undated_removed"] = removed_undated
     print(
         f"Rolling {RETENTION_DAYS}-day retention: keeping {len(recent)} jobs; "
         f"removing {removed_old} jobs older than {RETENTION_DAYS} days and {removed_undated} undated jobs."
@@ -1592,6 +1602,191 @@ def prune_supabase_jobs():
             raise
 
 
+
+def _supabase_headers(secret_key, prefer=None):
+    headers = {
+        "apikey": secret_key,
+        "Authorization": f"Bearer {secret_key}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    return headers
+
+
+def fetch_existing_job_rows(jobs):
+    """Read current rows for this batch so inserts and meaningful updates are counted accurately."""
+    project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
+    fields = (
+        "application_url", "company_name", "job_title", "location_country",
+        "work_mode", "job_description", "source_name", "posted_at",
+        "experience_level", "sponsorship_status", "work_authorization"
+    )
+    existing = {}
+    urls = list(dict.fromkeys(str(job.get("application_url") or "") for job in jobs if job.get("application_url")))
+    for start in range(0, len(urls), 100):
+        batch = urls[start:start + 100]
+        filter_value = "in.(" + ",".join(json.dumps(url) for url in batch) + ")"
+        endpoint = (
+            f"{project_url}/rest/v1/jobs?select={','.join(fields)}"
+            f"&application_url={quote(filter_value, safe='(),.\\"')}"
+        )
+        request = urllib.request.Request(endpoint, headers=_supabase_headers(secret_key), method="GET")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            rows = json.loads(response.read().decode("utf-8"))
+        for row in rows if isinstance(rows, list) else []:
+            existing[row.get("application_url")] = row
+    return existing
+
+
+def count_supabase_rows(extra_filter=""):
+    project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("SUPABASE_SECRET_KEY is not configured in GitHub Actions.")
+    endpoint = f"{project_url}/rest/v1/jobs?select=application_url"
+    if extra_filter:
+        endpoint += "&" + extra_filter
+    request = urllib.request.Request(
+        endpoint,
+        headers={**_supabase_headers(secret_key, "count=exact"), "Range": "0-0"},
+        method="GET"
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        content_range = response.headers.get("Content-Range", "")
+        body = response.read().decode("utf-8")
+    if "/" in content_range:
+        try:
+            return int(content_range.rsplit("/", 1)[1])
+        except ValueError:
+            pass
+    try:
+        return len(json.loads(body))
+    except (TypeError, ValueError):
+        return 0
+
+
+def write_job_quality_metrics(jobs, existing_rows, raw_collected, old_rows_before_prune, undated_rows_before_prune, active_total):
+    """Persist per-run delivery deltas and per-board health; missing monitor tables never block job delivery."""
+    project_url = os.environ.get("SUPABASE_URL", "https://ighvzjmpqrmbbhhgdlma.supabase.co").rstrip("/")
+    secret_key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not secret_key:
+        print("Job quality monitor: skipped — SUPABASE_SECRET_KEY is not configured.")
+        return
+
+    fields = (
+        "company_name", "job_title", "location_country", "work_mode",
+        "job_description", "source_name", "posted_at", "experience_level",
+        "sponsorship_status", "work_authorization"
+    )
+    new_count = 0
+    updated_count = 0
+    unchanged_count = 0
+    for job in jobs:
+        previous = existing_rows.get(job.get("application_url"))
+        if previous is None:
+            new_count += 1
+        elif any((previous.get(field) or None) != (job.get(field) or None) for field in fields):
+            updated_count += 1
+        else:
+            unchanged_count += 1
+
+    successful = [item for item in BOARD_REPORT if item.get("status") == "success"]
+    failed = [item for item in BOARD_REPORT if item.get("status") == "failed"]
+    skipped = [item for item in BOARD_REPORT if item.get("status") == "skipped"]
+    empty = [item for item in successful if int(item.get("jobs") or 0) == 0]
+    healthy = [item for item in successful if int(item.get("jobs") or 0) > 0]
+    run_status = "failed" if not successful else ("partial" if failed else "success")
+    run_number = os.environ.get("GITHUB_RUN_NUMBER")
+    run_record = {
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "status": run_status,
+        "source_total": len(BOARD_REPORT),
+        "source_healthy": len(healthy),
+        "source_empty": len(empty),
+        "source_failed": len(failed),
+        "jobs_collected": raw_collected,
+        "jobs_accepted": len(jobs),
+        "duplicates_removed": int(QUALITY_COUNTS.get("duplicates_removed", 0)),
+        "invalid_removed": int(QUALITY_COUNTS.get("invalid_removed", 0)),
+        "undated_removed": int(QUALITY_COUNTS.get("undated_removed", 0)),
+        "old_removed": int(old_rows_before_prune),
+        "notes": json.dumps({
+            "new_jobs": new_count,
+            "updated_jobs": updated_count,
+            "unchanged_jobs": unchanged_count,
+            "broken_links_removed": int(QUALITY_COUNTS.get("broken_links_removed", 0)),
+            "future_dates_rejected": int(QUALITY_COUNTS.get("future_dates_rejected", 0)),
+            "undated_seen": int(QUALITY_COUNTS.get("undated_seen", 0)),
+            "undated_rows_removed": int(undated_rows_before_prune),
+            "source_skipped": len(skipped),
+            "source_jobs_reported": sum(int(item.get("jobs") or 0) for item in BOARD_REPORT),
+            "active_jobs_after_sync": active_total,
+            "github_run_number": int(run_number) if run_number and run_number.isdigit() else None,
+        }, separators=(",", ":"))
+    }
+    # The migration adds typed columns for these metrics. Notes retains a compatible
+    # JSON snapshot so monitoring remains useful while older schemas are upgraded.
+    run_record.update({
+        "new_jobs": new_count,
+        "updated_jobs": updated_count,
+        "unchanged_jobs": unchanged_count,
+        "broken_links_removed": int(QUALITY_COUNTS.get("broken_links_removed", 0)),
+        "future_dates_rejected": int(QUALITY_COUNTS.get("future_dates_rejected", 0)),
+        "source_skipped": len(skipped),
+        "source_jobs_reported": sum(int(item.get("jobs") or 0) for item in BOARD_REPORT),
+        "active_jobs_after_sync": active_total,
+        "run_number": int(run_number) if run_number and run_number.isdigit() else None,
+    })
+    try:
+        source_rows = []
+        for item in BOARD_REPORT:
+            source_status = item.get("status")
+            health_status = "error" if source_status == "failed" else (
+                "unknown" if source_status == "skipped" else (
+                    "empty" if int(item.get("jobs") or 0) == 0 else "healthy"
+                )
+            )
+            source_rows.append({
+                "source_key": f"{item.get('source', 'unknown')}:{item.get('board', 'default')}",
+                "source_name": str(item.get("source") or "Unknown"),
+                "company_name": str(item.get("board") or "Public feed"),
+                "status": health_status,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+                "jobs_found": int(item.get("jobs") or 0),
+                "error_message": str(item.get("error"))[:1000] if item.get("error") else None,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            })
+        for start in range(0, len(source_rows), 200):
+            body = json.dumps(source_rows[start:start + 200]).encode("utf-8")
+            request = urllib.request.Request(
+                f"{project_url}/rest/v1/job_source_health?on_conflict=source_key",
+                data=body,
+                headers=_supabase_headers(secret_key, "resolution=merge-duplicates,return=minimal"),
+                method="POST"
+            )
+            with urllib.request.urlopen(request, timeout=60) as response:
+                print(f"Job source health sync: HTTP {response.status}; rows {start + 1}-{min(start + 200, len(source_rows))}")
+        request = urllib.request.Request(
+            f"{project_url}/rest/v1/job_quality_runs",
+            data=json.dumps(run_record).encode("utf-8"),
+            headers=_supabase_headers(secret_key, "return=minimal"),
+            method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            print(
+                f"Job delivery accuracy: {new_count} new; {updated_count} updated; "
+                f"{unchanged_count} unchanged; {int(QUALITY_COUNTS.get('duplicates_removed', 0))} duplicates; "
+                f"{int(QUALITY_COUNTS.get('invalid_removed', 0))} rejected; "
+                f"{old_rows_before_prune} expired and {undated_rows_before_prune} undated rows removed; "
+                f"{active_total} active jobs remain. Monitor sync HTTP {response.status}."
+            )
+    except Exception as exc:
+        print(f"Job quality monitor warning: metrics could not be saved ({exc}). Job delivery itself remains successful.")
+
 def main():
     collected = []
     for board in GREENHOUSE_BOARDS:
@@ -1620,6 +1815,7 @@ def main():
     # Scan a rotating slice of the 31,000+ employer-board directory each run.
     collected.extend(collect_directory_batch())
 
+    raw_collected = len(collected)
     jobs = validate_collected_jobs(collected)
     jobs = filter_recent_jobs(jobs)
     jobs = sorted(jobs, key=lambda x: x.get("posted_at") or "", reverse=True)
@@ -1634,9 +1830,22 @@ def main():
     for item in failed:
         print(f"FAILED SOURCE: {item['source']} / {item['board']} — {item['error']}")
     print("========== END SOURCE HEALTH ==========\n")
+    # Compare with the current database before the upsert so the monitor can distinguish
+    # genuinely new vacancies from existing listings whose details changed.
+    existing_rows = fetch_existing_job_rows(jobs)
+    cutoff_filter = "posted_at=lt." + quote(retention_cutoff().isoformat(), safe=":.+-")
+    null_filter = "posted_at=is.null"
+    old_rows_before_prune = count_supabase_rows(cutoff_filter)
+    undated_rows_before_prune = count_supabase_rows(null_filter)
+
     # Google Sheets is now updated manually by the administrator's selected-job export.
     sync_supabase(jobs)
     prune_supabase_jobs()
+    active_total = count_supabase_rows()
+    write_job_quality_metrics(
+        jobs, existing_rows, raw_collected,
+        old_rows_before_prune, undated_rows_before_prune, active_total
+    )
     if not jobs:
         print("No matching vacancies found in the configured boards. Feed remains empty; no sample jobs are fabricated.")
 
