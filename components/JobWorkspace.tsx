@@ -58,6 +58,9 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [savingUrl, setSavingUrl] = useState("");
   const [selectedJobForDetails, setSelectedJobForDetails] = useState<Job | null>(null);
   const [members, setMembers] = useState<Profile[]>([]);
+  const [qualityRuns, setQualityRuns] = useState<any[]>([]);
+  const [sourceHealth, setSourceHealth] = useState<any[]>([]);
+  const [qualityMonitorError, setQualityMonitorError] = useState("");
   const [bids, setBids] = useState<JobBid[]>([]);
   const [bidBusy, setBidBusy] = useState(false);
   const [bidClient, setBidClient] = useState("");
@@ -138,6 +141,16 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             .order("created_at", { ascending: false });
           if (active && !membersError) setMembers((allMembers || []) as Profile[]);
           if (active && membersError) setNotice("Couldn't load members: " + membersError.message);
+          const [{ data: runData, error: runsError }, { data: sourceData, error: sourceError }] = await Promise.all([
+            supabase.from("job_quality_runs").select("*").order("completed_at", { ascending: false }).limit(30),
+            supabase.from("job_source_health").select("*").order("checked_at", { ascending: false }).limit(100),
+          ]);
+          if (active && !runsError) setQualityRuns(runData || []);
+          if (active && !sourceError) setSourceHealth(sourceData || []);
+          if (active && (runsError || sourceError)) {
+            const error = runsError || sourceError;
+            setQualityMonitorError(error.message || "The delivery metrics tables are not ready.");
+          }
         }
       }
       setLoading(false);
@@ -548,6 +561,56 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <p style={muted}>Breakdown of the source labels attached to the current listings.</p>
           {jobQuality.sourceCounts.length===0 ? <p style={muted}>Source information is not available yet.</p> : jobQuality.sourceCounts.map(source=><div key={source.name} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"11px 0",borderBottom:"1px solid #edf0f5"}}><span style={{fontSize:13,color:"#59657b"}}>{source.name}</span><strong>{source.count.toLocaleString()}</strong></div>)}
         </section>
+        {role === "admin" && <>
+          <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+            <p style={eyebrow}>COLLECTOR DELIVERY REPORT</p>
+            <h2 style={{margin:"5px 0 8px",fontSize:20}}>New jobs vs. updates</h2>
+            <p style={muted}>Counts come from comparing each collected vacancy with the existing Supabase record before syncing. They are not inferred from the posting date.</p>
+            {qualityMonitorError ? <div style={{background:"#fff8e8",border:"1px solid #f1dfb6",borderRadius:10,padding:14,color:"#76531b",fontSize:13,lineHeight:1.6}}>
+              Delivery metrics are not available yet: {qualityMonitorError}. Run <strong>supabase/job_delivery_accuracy.sql</strong> in the Supabase SQL Editor, then wait for the next collector run.
+            </div> : qualityRuns.length === 0 ? <p style={muted}>No collector delivery reports have been recorded yet. The next successful run will appear here.</p> : <>
+              {(() => {
+                const latest = qualityRuns[0];
+                const today = new Date(); today.setHours(0,0,0,0);
+                const newToday = qualityRuns.filter(run => run.completed_at && new Date(run.completed_at).getTime() >= today.getTime()).reduce((sum,run)=>sum+Number(run.new_jobs||0),0);
+                return <>
+                  <div style={statsGrid}>
+                    <div style={{...statCard,borderTop:"3px solid #16a078"}}><strong style={statNumber}>{Number(latest.new_jobs||0).toLocaleString()}</strong><span style={muted}>New in latest run</span></div>
+                    <div style={{...statCard,borderTop:"3px solid #315ede"}}><strong style={statNumber}>{Number(latest.updated_jobs||0).toLocaleString()}</strong><span style={muted}>Updated in latest run</span></div>
+                    <div style={{...statCard,borderTop:"3px solid #8b5cf6"}}><strong style={statNumber}>{Number(latest.unchanged_jobs||0).toLocaleString()}</strong><span style={muted}>Unchanged in latest run</span></div>
+                    <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{newToday.toLocaleString()}</strong><span style={muted}>New records today*</span></div>
+                    <div style={statCard}><strong style={statNumber}>{Number(latest.active_jobs_after_sync||0).toLocaleString()}</strong><span style={muted}>Active after cleanup</span></div>
+                    <div style={statCard}><strong style={statNumber}>{Number(latest.duplicates_removed||0).toLocaleString()}</strong><span style={muted}>Duplicates removed</span></div>
+                    <div style={statCard}><strong style={statNumber}>{Number(latest.invalid_removed||0).toLocaleString()}</strong><span style={muted}>Invalid listings rejected</span></div>
+                    <div style={statCard}><strong style={statNumber}>{(Number(latest.old_removed||0)+Number(JSON.parse(latest.notes||"{}").undated_rows_removed||0)).toLocaleString()}</strong><span style={muted}>Expired / undated removed</span></div>
+                  </div>
+                  <p style={{...muted,marginTop:12}}>*Sum of newly inserted database records across today's recorded runs. Latest run completed: {latest.completed_at ? new Date(latest.completed_at).toLocaleString() : "time unavailable"} · Status: {latest.status}.</p>
+                  <div style={{display:"flex",gap:10,flexWrap:"wrap",marginTop:10}}>
+                    <span style={statusPill}>Sources checked: {latest.source_total ?? 0}</span>
+                    <span style={statusPill}>Healthy: {latest.source_healthy ?? 0}</span>
+                    <span style={statusPill}>Empty: {latest.source_empty ?? 0}</span>
+                    <span style={statusPill}>Failed: {latest.source_failed ?? 0}</span>
+                    <span style={statusPill}>Skipped: {latest.source_skipped ?? 0}</span>
+                  </div>
+                </>;
+              })()}
+            </>}
+          </section>
+          <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+            <h2 style={{marginTop:0,fontSize:18}}>Source health</h2>
+            <p style={muted}>Latest response recorded for each configured employer board or feed.</p>
+            {sourceHealth.length===0 ? <p style={muted}>Source health data will appear after the collector completes its next run.</p> : sourceHealth.map(source=><div key={source.source_key} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #edf0f5"}}>
+              <div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{source.source_name}</strong><div style={muted}>{source.company_name} · {source.jobs_found||0} matching jobs · {source.checked_at ? new Date(source.checked_at).toLocaleString() : "time unavailable"}</div>{source.error_message && <div style={{fontSize:11,color:"#b45309",marginTop:3,overflowWrap:"anywhere"}}>{source.error_message}</div>}</div>
+              <span style={{fontSize:10,fontWeight:800,color:source.status==="healthy"?"#176b45":source.status==="error"?"#b42318":source.status==="empty"?"#8a641c":"#68758d",background:source.status==="healthy"?"#e7f7ee":source.status==="error"?"#fff0ef":source.status==="empty"?"#fff8e8":"#f1f4f9",padding:"5px 8px",borderRadius:20,textTransform:"uppercase"}}>{source.status}</span>
+            </div>)}
+          </section>
+          <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+            <h2 style={{marginTop:0,fontSize:18}}>Recent collection runs</h2>
+            {qualityRuns.slice(0,12).map(run=><div key={run.id} style={{display:"grid",gridTemplateColumns:"minmax(130px,1.2fr) repeat(4,minmax(65px,1fr))",gap:8,alignItems:"center",padding:"10px 0",borderBottom:"1px solid #edf0f5",fontSize:11}}>
+              <span style={{color:"#59657b"}}>{run.completed_at ? new Date(run.completed_at).toLocaleString() : "—"}</span><strong>{Number(run.new_jobs||0)} new</strong><span>{Number(run.updated_jobs||0)} updated</span><span>{Number(run.duplicates_removed||0)} dupes</span><span style={{fontWeight:800,color:run.status==="success"?"#176b45":run.status==="partial"?"#8a641c":"#b42318"}}>{run.status}</span>
+            </div>)}
+          </section>
+        </>}
         <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
           <h2 style={{marginTop:0,fontSize:18}}>Last successful page refresh</h2>
           <strong style={{fontSize:15,color:"#14213d"}}>{lastJobsRefresh ? lastJobsRefresh.toLocaleString() : "Not available"}</strong>
