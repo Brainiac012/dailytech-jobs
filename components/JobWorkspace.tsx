@@ -567,7 +567,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             <h2 style={{margin:"5px 0 8px",fontSize:20}}>New jobs vs. updates</h2>
             <p style={muted}>Counts come from comparing each collected vacancy with the existing Supabase record before syncing. They are not inferred from the posting date.</p>
             {qualityMonitorError ? <div style={{background:"#fff8e8",border:"1px solid #f1dfb6",borderRadius:10,padding:14,color:"#76531b",fontSize:13,lineHeight:1.6}}>
-              Delivery metrics are not available yet: {qualityMonitorError}. Run <strong>supabase/job_delivery_accuracy.sql</strong> in the Supabase SQL Editor, then wait for the next collector run.
+              Delivery metrics are not available yet: {qualityMonitorError}. If the original <strong>supabase/job_quality_monitoring.sql</strong> has not been run before, run that first. Then run <strong>supabase/job_delivery_accuracy.sql</strong> in the Supabase SQL Editor and wait for the next collector run.
             </div> : qualityRuns.length === 0 ? <p style={muted}>No collector delivery reports have been recorded yet. The next successful run will appear here.</p> : <>
               {(() => {
                 const latest = qualityRuns[0];
