@@ -61,6 +61,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [qualityRuns, setQualityRuns] = useState<any[]>([]);
   const [sourceHealth, setSourceHealth] = useState<any[]>([]);
   const [qualityMonitorError, setQualityMonitorError] = useState("");
+  const [expandedSourceProviders, setExpandedSourceProviders] = useState<string[]>([]);
   const [bids, setBids] = useState<JobBid[]>([]);
   const [bidBusy, setBidBusy] = useState(false);
   const [bidClient, setBidClient] = useState("");
@@ -143,7 +144,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           if (active && membersError) setNotice("Couldn't load members: " + membersError.message);
           const [{ data: runData, error: runsError }, { data: sourceData, error: sourceError }] = await Promise.all([
             supabase.from("job_quality_runs").select("*").order("completed_at", { ascending: false }).limit(400),
-            supabase.from("job_source_health").select("*").order("checked_at", { ascending: false }).limit(100),
+            supabase.from("job_source_health").select("*").order("checked_at", { ascending: false }).limit(1000),
           ]);
           if (active && !runsError) setQualityRuns(runData || []);
           if (active && !sourceError) setSourceHealth(sourceData || []);
@@ -319,6 +320,30 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     }, new Map<string, number>()).entries()].map(([name, count]) => ({ name, count })).sort((a,b) => b.count-a.count);
     return { duplicateGroups, missingDates, sourceCounts };
   }, [jobs]);
+
+  const groupedSourceHealth = useMemo(() => {
+    const groups = new Map<string, any[]>();
+    sourceHealth.forEach(source => {
+      const provider = String(source.source_name || "Other").trim() || "Other";
+      const rows = groups.get(provider) || [];
+      rows.push(source);
+      groups.set(provider, rows);
+    });
+    return [...groups.entries()].map(([provider, rows]) => ({
+      provider, rows, checked: rows.length,
+      healthy: rows.filter(row => row.status === "healthy").length,
+      empty: rows.filter(row => row.status === "empty").length,
+      failed: rows.filter(row => row.status === "error").length,
+      jobs: rows.reduce((sum, row) => sum + Number(row.jobs_found || 0), 0),
+      latest: rows.reduce((value, row) => !value || (row.checked_at && new Date(row.checked_at) > new Date(value)) ? row.checked_at : value, null as string | null)
+    })).sort((a, b) => b.checked - a.checked || a.provider.localeCompare(b.provider));
+  }, [sourceHealth]);
+
+  function toggleSourceProvider(provider: string) {
+    setExpandedSourceProviders(current => current.includes(provider)
+      ? current.filter(item => item !== provider)
+      : [...current, provider]);
+  }
 
   const jobAnalytics = useMemo(() => {
     const countMode = (mode: string) => jobs.filter(job => (job.work_mode || "").toLowerCase().includes(mode)).length;
@@ -597,12 +622,33 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             </>}
           </section>
           <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
-            <h2 style={{marginTop:0,fontSize:18}}>Source health</h2>
-            <p style={muted}>Latest response recorded for each configured employer board or feed.</p>
-            {sourceHealth.length===0 ? <p style={muted}>Source health data will appear after the collector completes its next run.</p> : sourceHealth.map(source=><div key={source.source_key} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid #edf0f5"}}>
-              <div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{source.source_name}</strong><div style={muted}>{source.company_name} · {source.jobs_found||0} matching jobs · {source.checked_at ? new Date(source.checked_at).toLocaleString() : "time unavailable"}</div>{source.error_message && <div style={{fontSize:11,color:"#b45309",marginTop:3,overflowWrap:"anywhere"}}>{source.error_message}</div>}</div>
-              <span style={{fontSize:10,fontWeight:800,color:source.status==="healthy"?"#176b45":source.status==="error"?"#b42318":source.status==="empty"?"#8a641c":"#68758d",background:source.status==="healthy"?"#e7f7ee":source.status==="error"?"#fff0ef":source.status==="empty"?"#fff8e8":"#f1f4f9",padding:"5px 8px",borderRadius:20,textTransform:"uppercase"}}>{source.status}</span>
-            </div>)}
+            <h2 style={{marginTop:0,fontSize:18}}>Source health by provider</h2>
+            <p style={muted}>Providers are grouped for a quick overview. Expand any provider to inspect its individual employer boards and feeds.</p>
+            {sourceHealth.length===0 ? <p style={muted}>Source health data will appear after the collector completes its next run.</p> : <>
+              <div style={statsGrid}>
+                <div style={statCard}><strong style={statNumber}>{sourceHealth.length.toLocaleString()}</strong><span style={muted}>Boards checked</span></div>
+                <div style={statCard}><strong style={statNumber}>{sourceHealth.filter(source=>source.status==="healthy").length.toLocaleString()}</strong><span style={muted}>Healthy</span></div>
+                <div style={statCard}><strong style={statNumber}>{sourceHealth.filter(source=>source.status==="empty").length.toLocaleString()}</strong><span style={muted}>Empty</span></div>
+                <div style={statCard}><strong style={statNumber}>{sourceHealth.filter(source=>source.status==="error").length.toLocaleString()}</strong><span style={muted}>Failed</span></div>
+              </div>
+              {groupedSourceHealth.map(group=><div key={group.provider} style={{borderTop:"1px solid #edf0f5",padding:"12px 0"}}>
+                <button type="button" onClick={()=>toggleSourceProvider(group.provider)} aria-expanded={expandedSourceProviders.includes(group.provider)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,textAlign:"left",border:0,background:"transparent",padding:0,cursor:"pointer",color:"#14213d"}}>
+                  <span style={{minWidth:0,flex:1}}><strong style={{fontSize:14}}>{group.provider}</strong><span style={{display:"block",fontSize:11,color:"#7c879b",marginTop:4}}>{group.checked} boards · {group.jobs} matching jobs · Last checked {group.latest ? new Date(group.latest).toLocaleString() : "unknown"}</span></span>
+                  <span style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",justifyContent:"flex-end"}}>
+                    <span style={{fontSize:10,fontWeight:800,color:"#176b45",background:"#e7f7ee",padding:"5px 7px",borderRadius:20}}>{group.healthy} healthy</span>
+                    <span style={{fontSize:10,fontWeight:800,color:"#8a641c",background:"#fff8e8",padding:"5px 7px",borderRadius:20}}>{group.empty} empty</span>
+                    {group.failed>0 && <span style={{fontSize:10,fontWeight:800,color:"#b42318",background:"#fff0ef",padding:"5px 7px",borderRadius:20}}>{group.failed} failed</span>}
+                    <span style={{fontSize:17,color:"#68758d"}}>{expandedSourceProviders.includes(group.provider) ? "−" : "+"}</span>
+                  </span>
+                </button>
+                {expandedSourceProviders.includes(group.provider) && <div style={{marginTop:12,paddingLeft:10,borderLeft:"2px solid #e4e9f2"}}>
+                  {[...group.rows].sort((a:any,b:any)=>String(a.company_name||"").localeCompare(String(b.company_name||""))).map((source:any)=><div key={source.source_key} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"9px 0",borderBottom:"1px solid #f0f2f6"}}>
+                    <div style={{minWidth:0,flex:1}}><strong style={{fontSize:12}}>{source.company_name || source.source_key}</strong><div style={muted}>{source.jobs_found||0} matching jobs · {source.checked_at ? new Date(source.checked_at).toLocaleString() : "time unavailable"}</div>{source.error_message && <div style={{fontSize:11,color:"#b45309",marginTop:3,overflowWrap:"anywhere"}}>{source.error_message}</div>}</div>
+                    <span style={{fontSize:10,fontWeight:800,color:source.status==="healthy"?"#176b45":source.status==="error"?"#b42318":source.status==="empty"?"#8a641c":"#68758d",background:source.status==="healthy"?"#e7f7ee":source.status==="error"?"#fff0ef":source.status==="empty"?"#fff8e8":"#f1f4f9",padding:"5px 8px",borderRadius:20,textTransform:"uppercase"}}>{source.status}</span>
+                  </div>)}
+                </div>}
+              </div>)}
+            </>}
           </section>
           <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
             <h2 style={{marginTop:0,fontSize:18}}>Recent collection runs</h2>
