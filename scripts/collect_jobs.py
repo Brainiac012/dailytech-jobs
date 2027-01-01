@@ -1835,7 +1835,7 @@ def main():
     # Compare with the current database before the upsert so the monitor can distinguish
     # genuinely new vacancies from existing listings whose details changed.
     existing_rows = fetch_existing_job_rows(jobs)
-    cutoff_filter = "posted_at=lt." + quote(retention_cutoff().isoformat(), safe=":.+-")
+    cutoff_filter = "posted_at=lt." + quote(retention_cutoff().isoformat(), safe=":.-")
     null_filter = "posted_at=is.null"
     old_rows_before_prune = count_supabase_rows(cutoff_filter)
     undated_rows_before_prune = count_supabase_rows(null_filter)
