@@ -73,6 +73,8 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
   const [bidDeadline, setBidDeadline] = useState("");
   const [bidNotes, setBidNotes] = useState("");
   const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [sortOrder, setSortOrder] = useState("newest");
   const [companyFilter, setCompanyFilter] = useState("");
   const [workModeFilter, setWorkModeFilter] = useState("");
   const [experienceFilter, setExperienceFilter] = useState("");
@@ -184,11 +186,12 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     workModes: [...new Set(jobs.map(j => j.work_mode || "").filter(Boolean))].sort(),
     experience: [...new Set(jobs.map(j => j.experience_level || "").filter(Boolean))].sort(),
     sponsorship: [...new Set(jobs.map(j => j.sponsorship_status || "").filter(Boolean))].sort(),
+    sources: [...new Set(jobs.map(j => j.source_name || "").filter(Boolean))].sort(),
   }), [jobs]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return jobs.filter(j => {
-      const matchesQuery = !q || [j.company_name,j.job_title,j.location_country,j.job_description].join(" ").toLowerCase().includes(q);
+      const matchesQuery = !q || [j.company_name,j.job_title,j.location_country,j.job_description,j.source_name,j.experience_level,j.sponsorship_status,j.work_mode].join(" ").toLowerCase().includes(q);
       const postedTime = j.posted_at ? new Date(j.posted_at).getTime() : NaN;
       let matchesDate = true;
       if (dateFilter !== "any") {
@@ -210,11 +213,27 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         && (!experienceFilter || (j.experience_level || "") === experienceFilter)
         && (!locationFilter || (j.location_country || "") === locationFilter)
         && (!sponsorshipFilter || (j.sponsorship_status || "") === sponsorshipFilter)
-        && (!categoryFilter || getCategory(j) === categoryFilter);
+        && (!categoryFilter || getCategory(j) === categoryFilter)
+        && (!sourceFilter || (j.source_name || "") === sourceFilter);
     });
-  }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter, dateFilter, dateFrom, dateTo]);
+  }, [jobs, query, companyFilter, workModeFilter, experienceFilter, locationFilter, sponsorshipFilter, categoryFilter, sourceFilter, dateFilter, dateFrom, dateTo]);
 
-  const visibleJobs = activeSection === "saved-jobs" ? filtered.filter(job => savedJobUrls.includes(job.application_url)) : filtered;
+  const visibleJobs = useMemo(() => {
+    const list = activeSection === "saved-jobs" ? filtered.filter(job => savedJobUrls.includes(job.application_url)) : [...filtered];
+    return list.sort((a, b) => {
+      const aDate = a.posted_at ? new Date(a.posted_at).getTime() : 0;
+      const bDate = b.posted_at ? new Date(b.posted_at).getTime() : 0;
+      if (sortOrder === "oldest") return aDate - bDate;
+      if (sortOrder === "company") return a.company_name.localeCompare(b.company_name);
+      if (sortOrder === "title") return a.job_title.localeCompare(b.job_title);
+      if (sortOrder === "relevance" && query.trim()) {
+        const terms = query.toLowerCase().split(/\\s+/).filter(Boolean);
+        const score = (job: Job) => terms.reduce((total, term) => total + ([job.job_title, job.company_name, job.location_country, job.job_description, job.source_name].join(" ").toLowerCase().includes(term) ? (job.job_title.toLowerCase().includes(term) ? 4 : 1) : 0), 0);
+        return score(b) - score(a) || bDate - aDate;
+      }
+      return bDate - aDate;
+    });
+  }, [activeSection, filtered, savedJobUrls, sortOrder, query]);
   const selectedJobs = jobs.filter(job => selectedJobUrls.includes(job.application_url));
   const allVisibleSelected = visibleJobs.length > 0 && visibleJobs.every(job => selectedJobUrls.includes(job.application_url));
 
@@ -763,7 +782,28 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
         </div>
       </section>}
       {activeSection==="dashboard" && role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
-        <p style={eyebrow}>ADMINISTRATION</p><h2 style={{marginTop:0}}>Member management</h2>
+        <p style={eyebrow}>SYSTEM HEALTH & ALERTS</p><h2 style={{marginTop:0}}>Admin control centre</h2>
+        <p style={muted}>Operational signals from the latest recorded collection runs and source checks.</p>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{qualityRuns.length.toLocaleString()}</strong><span style={muted}>Recorded collection runs</span></div>
+          <div style={statCard}><strong style={statNumber}>{sourceHealth.filter(source=>source.status==="error").length.toLocaleString()}</strong><span style={muted}>Sources currently reporting errors</span></div>
+          <div style={statCard}><strong style={statNumber}>{qualityRuns.filter(run=>run.status==="partial"||run.status==="error"||run.status==="failed").length.toLocaleString()}</strong><span style={muted}>Partial / failed recorded runs</span></div>
+        </div>
+        <div style={{marginTop:16}}>
+          <strong style={{fontSize:14}}>Latest system signals</strong>
+          {sourceHealth.filter(source=>source.status==="error").slice(0,5).map((source,index)=><div key={source.source_key||index} style={{display:"flex",justifyContent:"space-between",gap:12,padding:"10px 0",borderBottom:"1px solid #edf0f5"}}>
+            <span style={{minWidth:0,fontSize:12,color:"#59657b"}}><strong style={{color:"#14213d"}}>{source.source_name || "Source"}:</strong> {source.company_name || source.source_key} {source.error_message ? "· "+source.error_message : ""}</span><span style={{fontSize:10,fontWeight:800,color:"#b42318"}}>SOURCE ERROR</span>
+          </div>)}
+          {qualityRuns.length>0 && (qualityRuns[0].status==="partial" || qualityRuns[0].status==="error" || qualityRuns[0].status==="failed") && <p style={{fontSize:12,color:"#b42318",margin:"10px 0"}}>Latest collection run reports {qualityRuns[0].status} status ({qualityRuns[0].completed_at ? new Date(qualityRuns[0].completed_at).toLocaleString() : "time unavailable"}).</p>}
+          {sourceHealth.every(source=>source.status!=="error") && (!qualityRuns.length || !["partial","error","failed"].includes(qualityRuns[0].status)) && <p style={{fontSize:12,color:"#176b45",margin:"10px 0"}}>No source errors or unsuccessful latest runs are currently recorded.</p>}
+        </div>
+        <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12}}>
+          <button style={button} onClick={()=>router.push("/job-quality")}>Open job quality & collection history ↗</button>
+          <button style={buttonSecondary} onClick={()=>document.getElementById("member-management")?.scrollIntoView({behavior:"smooth"})}>Manage members ↓</button>
+        </div>
+      </section>}
+      {activeSection==="dashboard" && role === "admin" && <section style={{...panel,maxWidth:"none",margin:"28px 0"}}>
+        <div id="member-management"><p style={eyebrow}>ADMINISTRATION</p><h2 style={{marginTop:0}}>Member management</h2></div>
         <div style={statsGrid}>
           <div style={statCard}><strong style={statNumber}>{members.length}</strong><span style={muted}>Total members</span></div>
           <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="pending").length}</strong><span style={muted}>Pending</span></div>
@@ -795,15 +835,400 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           <label style={filterLabel}>Experience level<select value={experienceFilter} onChange={e=>setExperienceFilter(e.target.value)} style={filterSelect}><option value="">All experience levels</option>{filterOptions.experience.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Location<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} style={filterSelect}><option value="">All locations</option>{filterOptions.locations.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Visa sponsorship<select value={sponsorshipFilter} onChange={e=>setSponsorshipFilter(e.target.value)} style={filterSelect}><option value="">Any sponsorship status</option>{filterOptions.sponsorship.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Listing source<select value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)} style={filterSelect}><option value="">All sources</option>{filterOptions.sources.map(v=><option key={v}>{v}</option>)}</select></label>
           <label style={filterLabel}>Date posted / updated<select value={dateFilter} onChange={e=>setDateFilter(e.target.value)} style={filterSelect}><option value="any">Any time</option><option value="24h">Past 24 hours</option><option value="3d">Past 3 days</option><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option><option value="custom">Custom date range</option></select></label>
           {dateFilter === "custom" && <>
             <label style={filterLabel}>Date from<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e=>setDateFrom(e.target.value)} style={filterSelect}/></label>
             <label style={filterLabel}>Date until<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e=>setDateTo(e.target.value)} style={filterSelect}/></label>
           </>}
         </div>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:14}}>
+          <span style={{fontSize:12,fontWeight:700,color:"#59657b"}}>Quick view:</span>
+          <button type="button" style={dateFilter==="24h"?button:buttonSecondary} onClick={()=>{setDateFilter("24h");setSortOrder("newest");}}>Past 24 hours</button>
+          <button type="button" style={dateFilter==="7d"?button:buttonSecondary} onClick={()=>{setDateFilter("7d");setSortOrder("newest");}}>Recently posted · 7 days</button>
+          <button type="button" style={buttonSecondary} onClick={()=>{setDateFilter("any");setSortOrder("newest");}}>All recent jobs</button>
+          <label style={{display:"flex",alignItems:"center",gap:7,fontSize:12,color:"#59657b",marginLeft:"auto"}}>Sort by
+            <select aria-label="Sort jobs" value={sortOrder} onChange={e=>setSortOrder(e.target.value)} style={{...filterSelect,minWidth:145}}>
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="relevance" disabled={!query.trim()}>Keyword relevance</option><option value="company">Company A–Z</option><option value="title">Job title A–Z</option>
+            </select>
+          </label>
+        </div>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
           <p style={muted}>{filtered.length.toLocaleString()} matching listings · {jobs.length.toLocaleString()} total</p>
-          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setDateFilter("any");setDateFrom("");setDateTo("");}}>Clear all filters</button>
+          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setSourceFilter("");setDateFilter("any");setDateFrom("");setDateTo("");setSortOrder("newest");}}>Clear all filters</button>
+        </div>
+      </div>
+      {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"0 0 16px",padding:18}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+          <label style={{display:"flex",alignItems:"center",gap:9,fontSize:13,fontWeight:700,color:"#263653",cursor:"pointer"}}>
+            <input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} disabled={visibleJobs.length===0} /> Select all {visibleJobs.length ? visibleJobs.length.toLocaleString() + " visible jobs" : "jobs"}
+          </label>
+          <strong style={{fontSize:13,color:"#315ede"}}>{selectedJobs.length} selected</strong>
+        </div>
+        {selectedJobs.length > 0 && <>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
+            <button style={button} onClick={saveSelectedJobs} disabled={bulkBusy}>{bulkBusy ? "Saving..." : "♡ Save selected"}</button>
+            <button style={button} onClick={sendSelectedJobsToSheets} disabled={sheetsBusy}>{sheetsBusy ? "Sending..." : "↗ Send selected to Google Sheets"}</button>
+            {sheetsNotice && <p role="status" aria-live="polite" style={{...muted,flexBasis:"100%",margin:"4px 0",padding:"10px",border:"1px solid #cbd5e1",borderRadius:8,whiteSpace:"normal"}}>{sheetsNotice}</p>}
+            <button style={buttonSecondary} onClick={exportSelectedJobs}>↓ Export CSV</button>
+            <button style={buttonSecondary} onClick={()=>setShowSelectionReview(value=>!value)}>{showSelectionReview ? "Hide review" : "Review selected"}</button>
+            <button style={buttonDanger} onClick={()=>{setSelectedJobUrls([]);setShowSelectionReview(false);}}>Clear selection</button>
+          </div>
+          {showSelectionReview && <div style={{marginTop:14,borderTop:"1px solid #edf0f5",paddingTop:12}}>
+            <strong style={{fontSize:13}}>Your selected jobs</strong>
+            {selectedJobs.map(job=><div key={job.application_url} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,padding:"9px 0",borderBottom:"1px solid #f0f2f6"}}>
+              <div style={{minWidth:0}}><strong style={{fontSize:12}}>{job.job_title}</strong><div style={muted}>{job.company_name} · {job.location_country || "United States"}</div></div>
+              <button style={buttonSecondary} onClick={()=>toggleJobSelection(job.application_url)}>Remove</button>
+            </div>)}
+          </div>}
+        </>}
+      </section>}
+      {jobs.length === 0 ? <section style={panel}><h2>No job listings yet</h2><p style={muted}>The next successful daily collection will populate this board.</p></section> : visibleJobs.length === 0 ? <section style={panel}><h2>{activeSection === "saved-jobs" ? "No saved jobs yet" : "No matching jobs"}</h2><p style={muted}>{activeSection === "saved-jobs" ? "Use the Save job button on any listing to keep it here for later." : "Try changing or clearing your filters."}</p></section> : <div className="desktop-job-table" style={{...jobTableWrap, maxWidth:"none"}}>
+        <table style={jobTable}>
+          <thead><tr>
+            {role === "admin" && <th style={jobTh}><input aria-label="Select all visible jobs" type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} /></th>}
+            <th style={jobTh}>Company</th><th style={jobTh}>Job title & description</th><th style={jobTh}>Location</th><th style={jobTh}>Work mode</th><th style={jobTh}>Date</th><th style={jobTh}>Experience</th><th style={jobTh}>Actions</th>
+          </tr></thead>
+          <tbody>{visibleJobs.map(job => {
+            const expanded = expandedDescriptionUrls.includes(job.application_url);
+            const description = (job.job_description || "Visit the employer website for the full description.").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+            const shortDescription = description.length > 115 ? description.slice(0, 115).trimEnd() + "…" : description;
+            return <tr key={job.application_url} style={{background:selectedJobUrls.includes(job.application_url)?"#f1f5ff":"#fff"}}>
+              {role === "admin" && <td style={jobTd}><input aria-label={"Select " + job.job_title + " at " + job.company_name} type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={()=>toggleJobSelection(job.application_url)} /></td>}
+              <td style={jobTd}><strong>{job.company_name}</strong>{job.source_name && <span style={{display:"block",fontSize:10,color:"#7c879b",marginTop:4}}>Source: {job.source_name === "YubHub" ? <a href="https://yubhub.co" target="_blank" rel="noreferrer" style={{color:"#315ede",textDecoration:"underline"}}>YubHub</a> : job.source_name === "StrideRecruit" ? <a href="https://striderecruit.com" target="_blank" rel="noreferrer" style={{color:"#315ede",textDecoration:"underline"}}>StrideRecruit</a> : job.source_name === "Himalayas" || job.source_name === "Jobs Every Hour" || job.source_name === "USAJOBS" || job.source_name === "Jobicy" || job.source_name === "JobTech Dev" || job.source_name === "Remote First Jobs" ? <a href={job.application_url} target="_blank" rel="noreferrer" style={{color:"#315ede",textDecoration:"underline"}}>{job.source_name}</a> : job.source_name}</span>}{isNewToday(job.posted_at, job.source_name) && <span style={{...newTodayBadge,display:"block",width:"fit-content",marginTop:5}}>NEW TODAY</span>}</td>
+              <td style={{...jobTd,minWidth:260,maxWidth:390}}><strong style={{color:"#14213d"}}>{job.job_title}</strong><div style={{fontSize:11,color:"#7c879b",lineHeight:1.45,marginTop:4,overflowWrap:"anywhere"}}>{expanded ? description : shortDescription}{description.length > 115 && <button type="button" onClick={()=>setExpandedDescriptionUrls(current=>expanded?current.filter(url=>url!==job.application_url):[...current,job.application_url])} style={descriptionToggle}>{expanded ? " Show less" : " More"}</button>}</div></td>
+              <td style={jobTd}>{job.location_country || "United States"}</td>
+              <td style={jobTd}>{job.work_mode || "—"}</td>
+              <td style={{...jobTd,whiteSpace:"nowrap"}}>{formatJobDate(job.posted_at, job.source_name)}</td>
+              <td style={jobTd}>{job.experience_level || "—"}</td>
+              <td style={jobTd}><div style={{display:"flex",gap:6,alignItems:"center",whiteSpace:"nowrap"}}><button style={buttonSecondary} onClick={()=>setSelectedJobForDetails(job)}>Details</button><button style={compactSaveButton} onClick={()=>toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "..." : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button><a href={job.application_url} target="_blank" rel="noreferrer" style={compactApplyLink}>Apply ↗</a></div></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+
+      </>}
+            {visibleJobs.length > 0 && <div className="mobile-job-cards">
+        {visibleJobs.map(job => {
+          const description = (job.job_description || "Visit the employer website for the full description.").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+          const expanded = expandedDescriptionUrls.includes(job.application_url);
+          return <article className="mobile-job-card" key={job.application_url}>
+            <div className="mobile-card-heading"><strong>{job.company_name}</strong>{isNewToday(job.posted_at, job.source_name) && <span>NEW</span>}</div>
+            <h3>{job.job_title}</h3>
+            <div className="mobile-job-meta"><span>{job.location_country || "United States"}</span><span>{job.work_mode || "Not specified"}</span><span>{formatJobDate(job.posted_at, job.source_name)}</span></div>
+            <p>{expanded ? description : description.slice(0, 160) + (description.length > 160 ? "…" : "")}
+              {description.length > 160 && <button type="button" onClick={() => setExpandedDescriptionUrls(current => expanded ? current.filter(url => url !== job.application_url) : [...current, job.application_url])}>{expanded ? "Show less" : "Read more"}</button>}
+            </p>
+            <div className="mobile-job-actions">
+              {role === "admin" && <label><input type="checkbox" checked={selectedJobUrls.includes(job.application_url)} onChange={() => toggleJobSelection(job.application_url)} /> Select</label>}
+              <button type="button" className="mobile-details-button" onClick={() => setSelectedJobForDetails(job)}>View details</button>
+              <button type="button" onClick={() => toggleSavedJob(job.application_url)} disabled={savingUrl === job.application_url}>{savingUrl === job.application_url ? "Saving…" : savedJobUrls.includes(job.application_url) ? "♥ Saved" : "♡ Save"}</button>
+              <a href={job.application_url} target="_blank" rel="noreferrer">Apply now ↗</a>
+            </div>
+          </article>;
+        })}
+      </div>}
+      {selectedJobForDetails && <div className="job-details-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedJobForDetails(null); }}>
+        <section className="job-details-sheet" role="dialog" aria-modal="true" aria-labelledby="job-details-title">
+          <div className="job-details-topbar">
+            <span>JOB DETAILS</span>
+            <button type="button" aria-label="Close job details" onClick={() => setSelectedJobForDetails(null)}>✕</button>
+          </div>
+          <div className="job-details-content">
+            <p className="job-details-company">{selectedJobForDetails.company_name}</p>
+            <h2 id="job-details-title">{selectedJobForDetails.job_title}</h2>
+            <div className="job-details-tags">
+              <span>⌖ {selectedJobForDetails.location_country || "United States"}</span>
+              <span>{selectedJobForDetails.work_mode || "Work mode not specified"}</span>
+              <span>{formatJobDate(selectedJobForDetails.posted_at, selectedJobForDetails.source_name)}</span>
+              {selectedJobForDetails.experience_level && <span>{selectedJobForDetails.experience_level}</span>}
+              {selectedJobForDetails.sponsorship_status && <span>Visa: {selectedJobForDetails.sponsorship_status}</span>}
+            </div>
+            <div className="job-details-section">
+              <h3>Job description & requirements</h3>
+              <div className="job-details-description">{(selectedJobForDetails.job_description || "The employer has not provided a description in this listing. Open the employer's application page for complete details.").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim()}</div>
+            </div>
+            <div className="job-details-source">Listing source: {selectedJobForDetails.source_name ? <a href={selectedJobForDetails.source_name === "YubHub" ? "https://yubhub.co" : selectedJobForDetails.source_name === "StrideRecruit" ? "https://striderecruit.com" : selectedJobForDetails.application_url} target="_blank" rel="noreferrer">{selectedJobForDetails.source_name}</a> : "Not specified"}</div>
+          </div>
+          <div className="job-details-footer">
+            <button type="button" onClick={() => toggleSavedJob(selectedJobForDetails.application_url)} disabled={savingUrl === selectedJobForDetails.application_url}>{savingUrl === selectedJobForDetails.application_url ? "Saving…" : savedJobUrls.includes(selectedJobForDetails.application_url) ? "♥ Saved" : "♡ Save job"}</button>
+            <a href={selectedJobForDetails.application_url} target="_blank" rel="noreferrer">Apply on employer site ↗</a>
+          </div>
+        </section>
+      </div>}
+      {activeSection==="alerts" && <>
+        <section style={{...panel,maxWidth:"none",marginBottom:18}}>
+          <p style={eyebrow}>PERSONALIZED NOTIFICATIONS</p><h2 style={{marginTop:0}}>Create a job alert</h2>
+          <p style={muted}>Save the roles you want to hear about. Email delivery will be connected after your preferences are working.</p>
+          <form onSubmit={createJobAlert} style={{display:"grid",gap:12}}>
+            <label style={filterLabel}>Alert name<input required value={alertName} onChange={e=>setAlertName(e.target.value)} placeholder="e.g. Remote React Developer" style={filterSelect}/></label>
+            <label style={filterLabel}>Keywords<input required value={alertKeywords} onChange={e=>setAlertKeywords(e.target.value)} placeholder="e.g. React, frontend, junior" style={filterSelect}/></label>
+            <label style={filterLabel}>Location<input value={alertLocation} onChange={e=>setAlertLocation(e.target.value)} placeholder="e.g. United States or Remote" style={filterSelect}/></label>
+            <label style={filterLabel}>Work arrangement<select value={alertWorkMode} onChange={e=>setAlertWorkMode(e.target.value)} style={filterSelect}><option value="">Any arrangement</option><option value="Remote">Remote</option><option value="Hybrid">Hybrid</option><option value="On-site">On-site</option></select></label>
+            <label style={filterLabel}>Email frequency<select value={alertFrequency} onChange={e=>setAlertFrequency(e.target.value as "daily"|"weekly")} style={filterSelect}><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+            <div><button type="submit" style={button} disabled={alertBusy}>{alertBusy ? "Creating..." : "Create alert"}</button></div>
+          </form>
+        </section>
+        <section style={{...panel,maxWidth:"none"}}>
+          <h2 style={{marginTop:0}}>Your saved alerts ({alerts.length})</h2>
+          {alerts.length===0 ? <p style={muted}>You haven't created any alerts yet. Create your first alert above.</p> : alerts.map(alert=><div key={alert.id} style={memberRow}>
+            <div style={{minWidth:220,flex:1}}>
+              <strong>{alert.alert_name}</strong>
+              <div style={muted}>Keywords: {alert.keywords}</div>
+              <div style={muted}>{alert.location || "Any location"} · {alert.work_mode || "Any work arrangement"} · {alert.frequency}</div>
+              <span style={statusPill}>{alert.is_active ? "ACTIVE" : "PAUSED"}</span>
+            </div>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <button style={buttonSecondary} onClick={()=>changeAlert(alert.id,{is_active:!alert.is_active})}>{alert.is_active ? "Pause" : "Activate"}</button>
+              <button style={buttonDanger} onClick={()=>deleteAlert(alert.id)}>Delete</button>
+            </div>
+          </div>)}
+        </section>
+      </>}
+      {activeSection==="applications" && <>
+        <p style={eyebrow}>BIDDER WORKSPACE</p>
+        <h2 style={{fontSize:28,margin:"8px 0"}}>Manage your client opportunities</h2>
+        <p style={muted}>Record opportunities, track proposal progress and keep an eye on deadlines. Each member sees only their own bid records.</p>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{bids.length}</strong><span style={muted}>Total bids</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Submitted"||b.status==="In discussion").length}</strong><span style={muted}>In progress</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Won").length}</strong><span style={muted}>Won</span></div>
+          <div style={statCard}><strong style={statNumber}>{bids.filter(b=>b.status==="Lost").length}</strong><span style={muted}>Lost</span></div>
+        </div>
+        <section style={{...panel,maxWidth:"none",margin:"20px 0"}}>
+          <h3 style={{marginTop:0}}>Add an opportunity</h3>
+          <form onSubmit={createBid} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
+            <label style={filterLabel}>Client name *<input required value={bidClient} onChange={e=>setBidClient(e.target.value)} placeholder="Client or account name" style={filterSelect}/></label>
+            <label style={filterLabel}>Opportunity title *<input required value={bidTitle} onChange={e=>setBidTitle(e.target.value)} placeholder="e.g. Frontend developer contract" style={filterSelect}/></label>
+            <label style={filterLabel}>Company<input value={bidCompany} onChange={e=>setBidCompany(e.target.value)} placeholder="Hiring company" style={filterSelect}/></label>
+            <label style={filterLabel}>Platform<input value={bidPlatform} onChange={e=>setBidPlatform(e.target.value)} placeholder="e.g. Upwork, LinkedIn" style={filterSelect}/></label>
+            <label style={filterLabel}>Opportunity link<input type="url" value={bidUrl} onChange={e=>setBidUrl(e.target.value)} placeholder="https://..." style={filterSelect}/></label>
+            <label style={filterLabel}>Bid amount (USD)<input type="number" min="0" step="0.01" value={bidAmount} onChange={e=>setBidAmount(e.target.value)} placeholder="0.00" style={filterSelect}/></label>
+            <label style={filterLabel}>Deadline<input type="date" value={bidDeadline} onChange={e=>setBidDeadline(e.target.value)} style={filterSelect}/></label>
+            <label style={{...filterLabel,gridColumn:"1 / -1"}}>Notes<textarea value={bidNotes} onChange={e=>setBidNotes(e.target.value)} rows={3} placeholder="Requirements, next steps or internal notes..." style={filterSelect}/></label>
+            <div><button type="submit" style={button} disabled={bidBusy}>{bidBusy ? "Saving..." : "Add opportunity"}</button></div>
+          </form>
+        </section>
+        <section style={{...panel,maxWidth:"none"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><h3 style={{margin:0}}>Your bid pipeline ({bids.length})</h3><span style={muted}>Change status as work progresses</span></div>
+          {bids.length===0 ? <p style={muted}>No opportunities added yet. Use the form above to create your first bid record.</p> : bids.map(bid=><div key={bid.id} style={{...memberRow,alignItems:"flex-start"}}>
+            <div style={{minWidth:220,flex:1}}>
+              <strong>{bid.opportunity_title}</strong>
+              <div style={muted}>{bid.client_name}{bid.company_name ? " · "+bid.company_name : ""}{bid.platform ? " · "+bid.platform : ""}</div>
+              <div style={muted}>{bid.bid_amount !== null ? bid.currency+" "+Number(bid.bid_amount).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" · " : ""}{bid.deadline_at ? "Deadline: "+new Date(bid.deadline_at).toLocaleDateString() : "No deadline set"}</div>
+              {bid.notes && <p style={{...muted,margin:"6px 0"}}>{bid.notes}</p>}
+              {bid.opportunity_url && <a href={bid.opportunity_url} target="_blank" rel="noreferrer" style={{fontSize:12,color:"#315ede"}}>Open opportunity ↗</a>}
+            </div>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+              <select aria-label={"Status for "+bid.opportunity_title} value={bid.status} onChange={e=>updateBidStatus(bid.id,e.target.value)} style={{...filterSelect,width:"auto",minWidth:145}}>
+                {["Draft","Ready to submit","Submitted","In discussion","Won","Lost","Cancelled"].map(value=><option key={value}>{value}</option>)}
+              </select>
+              <button style={buttonDanger} onClick={()=>deleteBid(bid.id)}>Delete</button>
+            </div>
+          </div>)}
+        </section>
+      </>}
+      {activeSection==="profile" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>YOUR ACCOUNT</p><h2>My Profile</h2><p style={muted}>Signed in as {email}.</p></section>}
+      {activeSection==="settings" && <section style={{...panel,maxWidth:"none"}}><p style={eyebrow}>PREFERENCES</p><h2>Settings</h2><p style={muted}>Account and notification preferences will be managed here.</p></section>}
+      </div>
+    </section>
+    <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      {[
+        {id:"dashboard",label:"Home",symbol:"⌂",path:"/"},
+        {id:"find-jobs",label:"Jobs",symbol:"⌕",path:"/jobs"},
+        {id:"saved-jobs",label:"Saved",symbol:"♡",path:"/saved-jobs"},
+        {id:"alerts",label:"Alerts",symbol:"♧",path:"/alerts"},
+        {id:"applications",label:"Bids",symbol:"▤",path:"/applications"}
+      ].map(item => <button key={item.id} type="button" className={activeSection === item.id ? "mobile-nav-item active" : "mobile-nav-item"} onClick={() => router.push(item.path)}>
+        <span className="mobile-nav-icon">{item.symbol}</span><span>{item.label}</span>
+        {item.id === "saved-jobs" && savedJobUrls.length > 0 && <i>{savedJobUrls.length}</i>}
+      </button>)}
+    </nav>
+    <style jsx global>{`
+      @media (max-width: 760px) {
+        aside { display:none !important; }
+        .desktop-job-table { display:none !important; }
+        .mobile-job-cards { display:grid; gap:12px; margin-bottom:22px; }
+        .mobile-job-card { background:#fff; border:1px solid #e4e9f2; border-radius:16px; padding:16px; box-shadow:0 5px 18px rgba(16,27,53,.04); min-width:0; }
+        .mobile-card-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; color:#315ede; font-size:12px; }
+        .mobile-card-heading span { background:#e7f7ee; color:#176b45; border-radius:20px; padding:4px 7px; font-size:9px; }
+        .mobile-job-card h3 { font-size:17px; line-height:1.35; margin:9px 0 11px; color:#14213d; overflow-wrap:anywhere; }
+        .mobile-job-meta { display:flex; flex-wrap:wrap; gap:6px; }
+        .mobile-job-meta span { background:#f3f6fc; color:#59657b; padding:6px 8px; border-radius:7px; font-size:10px; }
+        .mobile-job-card p { color:#68758d; font-size:12px; line-height:1.6; margin:12px 0; overflow-wrap:anywhere; }
+        .mobile-job-card p button { border:0; background:transparent; color:#315ede; font-weight:800; padding-left:5px; }
+        .mobile-job-actions { display:flex; align-items:center; gap:8px; border-top:1px solid #edf0f5; padding-top:12px; }
+        .mobile-job-actions button,.mobile-job-actions a { min-height:40px; display:inline-flex; align-items:center; justify-content:center; border-radius:9px; padding:0 13px; font-size:12px; font-weight:800; }
+        .mobile-job-actions button { background:#fff; border:1px solid #d9e1f1; color:#315ede; }
+        .mobile-job-actions .mobile-details-button { background:#eef3ff; border-color:#dbe5ff; }
+        .mobile-job-actions a { flex:1; background:#315ede; color:#fff; text-decoration:none; }
+        .mobile-job-actions label { font-size:11px; display:flex; align-items:center; gap:4px; }
+        header { padding:15px 16px !important; }
+        header h1 { font-size:20px !important; }
+        header > span { display:none; }
+        div[style*="maxWidth: 1120px"] { padding:18px 14px 100px !important; }
+        div[style*="repeat(auto-fit,minmax(130px,1fr))"] { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
+        div[style*="repeat(auto-fit,minmax(210px,1fr))"] { grid-template-columns:1fr !important; }
+        .mobile-bottom-nav { position:fixed; z-index:1000; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(5,1fr); padding:8px 5px calc(8px + env(safe-area-inset-bottom)); background:rgba(255,255,255,.97); border-top:1px solid #e5eaf2; box-shadow:0 -6px 22px rgba(16,27,53,.08); backdrop-filter:blur(12px); }
+        .mobile-nav-item { position:relative; border:0; background:transparent; color:#7c879b; display:flex; flex-direction:column; align-items:center; gap:3px; font-size:10px; font-weight:700; padding:4px 0; }
+        .mobile-nav-icon { font-size:20px; line-height:1.2; }
+        .mobile-nav-item.active { color:#315ede; }
+        .mobile-nav-item i { position:absolute; top:0; right:15%; background:#315ede; color:white; border-radius:20px; font-size:9px; font-style:normal; padding:2px 5px; }
+      }
+      .job-details-backdrop { position:fixed; inset:0; z-index:2000; background:rgba(8,18,39,.62); display:flex; justify-content:center; align-items:center; padding:24px; }
+      .job-details-sheet { width:min(760px,100%); max-height:min(88vh,900px); background:#fff; border-radius:20px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 80px rgba(0,0,0,.25); }
+      .job-details-topbar { display:flex; justify-content:space-between; align-items:center; padding:16px 22px; border-bottom:1px solid #e9edf4; color:#315ede; font-size:10px; font-weight:800; letter-spacing:1.5px; }
+      .job-details-topbar button { width:36px; height:36px; border:0; border-radius:10px; background:#f1f4f9; color:#33415c; font-size:18px; }
+      .job-details-content { padding:26px; overflow-y:auto; }
+      .job-details-company { margin:0 0 8px; color:#315ede; font-weight:800; font-size:13px; }
+      .job-details-content h2 { margin:0; color:#14213d; font-size:27px; line-height:1.25; overflow-wrap:anywhere; }
+      .job-details-tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+      .job-details-tags span { padding:8px 10px; background:#f2f5fb; border-radius:8px; color:#59657b; font-size:12px; }
+      .job-details-section { margin-top:26px; }
+      .job-details-section h3 { margin:0 0 12px; font-size:16px; color:#14213d; }
+      .job-details-description { color:#526078; font-size:14px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
+      .job-details-source { margin-top:24px; color:#8993a5; font-size:11px; }
+      .job-details-footer { display:flex; gap:10px; padding:16px 22px; border-top:1px solid #e9edf4; background:#fff; }
+      .job-details-footer button,.job-details-footer a { flex:1; min-height:46px; display:flex; align-items:center; justify-content:center; border-radius:10px; font-size:13px; font-weight:800; text-decoration:none; }
+      .job-details-footer button { background:#fff; color:#315ede; border:1px solid #d9e1f1; }
+      .job-details-footer a { background:#315ede; color:#fff; }
+      @media (max-width:760px) {
+        .job-details-backdrop { padding:0; align-items:stretch; }
+        .job-details-sheet { width:100%; max-height:100dvh; height:100dvh; border-radius:0; }
+        .job-details-topbar { padding:calc(12px + env(safe-area-inset-top)) 18px 12px; }
+        .job-details-content { padding:22px 18px; }
+        .job-details-content h2 { font-size:23px; }
+        .job-details-footer { padding:12px 14px calc(12px + env(safe-area-inset-bottom)); }
+      }
+      @media (min-width:761px) { .mobile-bottom-nav,.mobile-job-cards { display:none !important; } }
+    `}</style>
+  </main>;
+}
+
+function isNewToday(value: string | null, sourceName: string | null) {
+  if (sourceName === "Greenhouse (last updated)") return false;
+  if (!value) return false;
+  const timestamp = new Date(value).getTime();
+  const elapsed = Date.now() - timestamp;
+  return Number.isFinite(timestamp) && elapsed >= 0 && elapsed < 24 * 60 * 60 * 1000;
+}
+
+function formatJobDate(value: string | null, sourceName: string | null) {
+  const datePrefix = sourceName === "Greenhouse (last updated)" ? "Last updated" : "Posted";
+  if (!value) return "Date unavailable";
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "Date unavailable";
+  const elapsed = Date.now() - timestamp;
+  if (elapsed < 0) return datePrefix + " recently";
+  if (elapsed < 60 * 60 * 1000) {
+    const minutes = Math.max(1, Math.floor(elapsed / 60000));
+    return datePrefix + " " + minutes + " minute" + (minutes === 1 ? "" : "s") + " ago";
+  }
+  if (elapsed < 24 * 60 * 60 * 1000) {
+    const hours = Math.floor(elapsed / (60 * 60 * 1000));
+    return datePrefix + " " + hours + " hour" + (hours === 1 ? "" : "s") + " ago";
+  }
+  const days = Math.floor(elapsed / (24 * 60 * 60 * 1000));
+  if (days < 30) return datePrefix + " " + days + " day" + (days === 1 ? "" : "s") + " ago";
+  return datePrefix + " on " + new Date(timestamp).toLocaleDateString();
+}
+
+const appShell: React.CSSProperties = {minHeight:"100vh",background:"#f4f6fb",display:"flex",fontFamily:"Arial,sans-serif",color:"#14213d"};
+const sidebar: React.CSSProperties = {width:250,background:"#101b35",color:"#fff",minHeight:"100vh",padding:"24px 15px",display:"flex",flexDirection:"column",boxSizing:"border-box",flexShrink:0};
+const brandBlock: React.CSSProperties = {display:"flex",alignItems:"center",gap:11,padding:"4px 8px 30px"};
+const brandMark: React.CSSProperties = {width:36,height:36,borderRadius:10,background:"#315ede",display:"grid",placeItems:"center",fontWeight:800,fontSize:20};
+const sidebarSub: React.CSSProperties = {fontSize:9,letterSpacing:1.1,color:"#8fa0c2",marginTop:4};
+const navCaption: React.CSSProperties = {fontSize:9,letterSpacing:1.4,color:"#7183a8",fontWeight:800,padding:"12px 12px 6px"};
+const navIcon: React.CSSProperties = {width:19,fontSize:18,textAlign:"center"};
+const navCount: React.CSSProperties = {marginLeft:"auto",fontSize:10,background:"#344b78",padding:"3px 7px",borderRadius:20};
+const sidebarFooter: React.CSSProperties = {marginTop:"auto",padding:"18px 5px 4px",borderTop:"1px solid #293b60",display:"flex",alignItems:"center",gap:9};
+const avatar: React.CSSProperties = {width:32,height:32,borderRadius:20,background:"#344b78",display:"grid",placeItems:"center",fontWeight:700};
+const logoutButton: React.CSSProperties = {background:"transparent",border:0,color:"#c5d1e8",fontSize:17,cursor:"pointer"};
+const workspace: React.CSSProperties = {flex:1,minWidth:0};
+const workspaceHeader: React.CSSProperties = {background:"#fff",borderBottom:"1px solid #e5eaf2",padding:"20px 32px",display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,flexWrap:"wrap"};
+const workspaceContent: React.CSSProperties = {maxWidth:1120,margin:"0 auto",padding:"30px 32px"};
+const navButton = (active:boolean): React.CSSProperties => ({width:"100%",display:"flex",alignItems:"center",gap:12,textAlign:"left",padding:"11px 12px",margin:"3px 0",border:0,borderRadius:9,background:active?"#263b66":"transparent",color:active?"#fff":"#b9c5dd",fontSize:13,fontWeight:active?700:500,cursor:"pointer"});
+
+const page: React.CSSProperties = {minHeight:"100vh",background:"#f5f7fc",display:"grid",placeItems:"center",padding:22,fontFamily:"Arial,sans-serif",color:"#14213d"};
+const panel: React.CSSProperties = {width:"100%",maxWidth:480,background:"#fff",padding:30,border:"1px solid #e4e9f2",borderRadius:16,boxShadow:"0 14px 40px #15284b0a"};
+const header: React.CSSProperties = {background:"#fff",borderBottom:"1px solid #e5eaf2",padding:"18px max(22px,calc((100% - 1050px)/2))",display:"flex",justifyContent:"space-between",alignItems:"center",gap:18,flexWrap:"wrap"};
+const eyebrow: React.CSSProperties = {fontSize:10,letterSpacing:1.6,fontWeight:700,color:"#315ede"};
+const muted: React.CSSProperties = {fontSize:13,color:"#7c879b",lineHeight:1.6};
+const button: React.CSSProperties = {background:"#315ede",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
+const buttonSecondary: React.CSSProperties = {background:"#fff",color:"#315ede",border:"1px solid #d9e1f1",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
+const memberRow: React.CSSProperties = {display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"14px 0",borderTop:"1px solid #edf0f5",flexWrap:"wrap"};
+const statsGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:12,marginTop:18};
+const statCard: React.CSSProperties = {background:"#f5f7fc",borderRadius:10,padding:16,display:"flex",flexDirection:"column",gap:5};
+const statNumber: React.CSSProperties = {fontSize:27,color:"#14213d"};
+const newTodayBadge: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:800,letterSpacing:0.7,color:"#176b45",background:"#e7f7ee",border:"1px solid #bce8ce",padding:"5px 8px",borderRadius:20};
+const statusPill: React.CSSProperties = {display:"inline-block",fontSize:10,fontWeight:700,letterSpacing:1,color:"#315ede",background:"#edf2ff",padding:"4px 7px",borderRadius:5,marginTop:7};
+const buttonDanger: React.CSSProperties = {background:"#fff5f5",color:"#c0392b",border:"1px solid #f1cccc",borderRadius:8,padding:"10px 14px",fontWeight:700,cursor:"pointer"};
+const search: React.CSSProperties = {width:"100%",padding:14,border:"1px solid #dfe5ef",borderRadius:9,fontSize:14,boxSizing:"border-box"};
+const filterGrid: React.CSSProperties = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:12,marginTop:16};
+const filterLabel: React.CSSProperties = {display:"flex",flexDirection:"column",gap:6,fontSize:12,fontWeight:700,color:"#59657b"};
+const filterSelect: React.CSSProperties = {width:"100%",padding:12,border:"1px solid #dfe5ef",borderRadius:8,fontSize:13,background:"#fff",color:"#14213d"};
+const jobCard: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:13,padding:22,marginBottom:12};
+const jobTableWrap: React.CSSProperties = {background:"#fff",border:"1px solid #e4e9f2",borderRadius:10,overflowX:"auto",marginBottom:18};
+const jobTable: React.CSSProperties = {width:"100%",borderCollapse:"collapse",fontSize:12,textAlign:"left",minWidth:1000};
+const jobTh: React.CSSProperties = {padding:"11px 10px",background:"#f5f7fc",color:"#59657b",fontSize:10,textTransform:"uppercase",letterSpacing:".5px",borderBottom:"1px solid #e4e9f2",whiteSpace:"nowrap"};
+const jobTd: React.CSSProperties = {padding:"10px",borderBottom:"1px solid #edf0f5",verticalAlign:"middle",color:"#59657b",lineHeight:1.4};
+const descriptionToggle: React.CSSProperties = {border:0,background:"transparent",color:"#315ede",fontWeight:700,fontSize:11,cursor:"pointer",padding:0};
+const compactSaveButton: React.CSSProperties = {background:"#fff",color:"#315ede",border:"1px solid #d9e1f1",borderRadius:6,padding:"6px 8px",fontWeight:700,fontSize:10,cursor:"pointer",whiteSpace:"nowrap"};
+const compactApplyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"7px 9px",borderRadius:6,fontSize:10,fontWeight:700,whiteSpace:"nowrap"};
+const applyLink: React.CSSProperties = {background:"#315ede",color:"#fff",textDecoration:"none",padding:"11px 15px",borderRadius:8,fontSize:12,fontWeight:700,height:"fit-content"};
+<h2 style={{marginTop:0}}>Member management</h2>
+        <div style={statsGrid}>
+          <div style={statCard}><strong style={statNumber}>{members.length}</strong><span style={muted}>Total members</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="pending").length}</strong><span style={muted}>Pending</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="approved").length}</strong><span style={muted}>Approved</span></div>
+          <div style={statCard}><strong style={statNumber}>{members.filter(m=>m.approval_status==="suspended").length}</strong><span style={muted}>Suspended</span></div>
+        </div>
+        <h3 style={{marginTop:26}}>All registered members</h3>
+        {members.length === 0 ? <p style={muted}>No member accounts found.</p> : members.map(member => <div key={member.id} style={memberRow}>
+          <div style={{minWidth:210,flex:1}}><strong>{member.full_name || "Name not provided"}</strong><div style={muted}>{member.email}</div><span style={statusPill}>{member.approval_status.toUpperCase()}</span></div>
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+            {member.approval_status !== "approved" && <button style={button} onClick={()=>updateMember(member.id,"approved")}>Approve</button>}
+            {member.approval_status !== "rejected" && member.approval_status !== "suspended" && <button style={buttonSecondary} onClick={()=>updateMember(member.id,"rejected")}>Reject</button>}
+            {member.approval_status === "approved" && member.role !== "admin" && <button style={buttonDanger} onClick={()=>updateMember(member.id,"suspended")}>Suspend</button>}
+            {member.approval_status === "suspended" && <button style={button} onClick={()=>updateMember(member.id,"approved")}>Restore access</button>}
+          </div>
+        </div>)}
+      </section>}
+      {notice && <p role="status" style={muted}>{notice}</p>}
+
+      {(activeSection==="find-jobs" || activeSection==="saved-jobs") && <>
+        <p style={eyebrow}>{activeSection==="saved-jobs"?"YOUR SHORTLIST":"OPPORTUNITIES"}</p><h2 style={{fontSize:28,margin:"8px 0"}}>{activeSection==="saved-jobs"?"Saved jobs":"Find your next opportunity"}</h2><p style={muted}>{activeSection==="saved-jobs"?"Your bookmarked opportunities.":"Browse and filter current US software vacancies."}</p>
+      <div style={{...panel,maxWidth:"none",margin:"0 0 16px"}}>
+        <h2 style={{marginTop:0,fontSize:20}}>Find jobs that match your goals</h2>
+        <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search job title, company, location or keyword..." style={search}/>
+        <div style={filterGrid}>
+          <label style={filterLabel}>Job category<select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)} style={filterSelect}><option value="">All categories</option>{categories.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Company<select value={companyFilter} onChange={e=>setCompanyFilter(e.target.value)} style={filterSelect}><option value="">All companies</option>{filterOptions.companies.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Work arrangement<select value={workModeFilter} onChange={e=>setWorkModeFilter(e.target.value)} style={filterSelect}><option value="">All arrangements</option>{filterOptions.workModes.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Experience level<select value={experienceFilter} onChange={e=>setExperienceFilter(e.target.value)} style={filterSelect}><option value="">All experience levels</option>{filterOptions.experience.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Location<select value={locationFilter} onChange={e=>setLocationFilter(e.target.value)} style={filterSelect}><option value="">All locations</option>{filterOptions.locations.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Visa sponsorship<select value={sponsorshipFilter} onChange={e=>setSponsorshipFilter(e.target.value)} style={filterSelect}><option value="">Any sponsorship status</option>{filterOptions.sponsorship.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Listing source<select value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)} style={filterSelect}><option value="">All sources</option>{filterOptions.sources.map(v=><option key={v}>{v}</option>)}</select></label>
+          <label style={filterLabel}>Date posted / updated<select value={dateFilter} onChange={e=>setDateFilter(e.target.value)} style={filterSelect}><option value="any">Any time</option><option value="24h">Past 24 hours</option><option value="3d">Past 3 days</option><option value="7d">Past 7 days</option><option value="30d">Past 30 days</option><option value="custom">Custom date range</option></select></label>
+          {dateFilter === "custom" && <>
+            <label style={filterLabel}>Date from<input type="date" value={dateFrom} max={dateTo || undefined} onChange={e=>setDateFrom(e.target.value)} style={filterSelect}/></label>
+            <label style={filterLabel}>Date until<input type="date" value={dateTo} min={dateFrom || undefined} onChange={e=>setDateTo(e.target.value)} style={filterSelect}/></label>
+          </>}
+        </div>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:14}}>
+          <span style={{fontSize:12,fontWeight:700,color:"#59657b"}}>Quick view:</span>
+          <button type="button" style={dateFilter==="24h"?button:buttonSecondary} onClick={()=>{setDateFilter("24h");setSortOrder("newest");}}>Past 24 hours</button>
+          <button type="button" style={dateFilter==="7d"?button:buttonSecondary} onClick={()=>{setDateFilter("7d");setSortOrder("newest");}}>Recently posted · 7 days</button>
+          <button type="button" style={buttonSecondary} onClick={()=>{setDateFilter("any");setSortOrder("newest");}}>All recent jobs</button>
+          <label style={{display:"flex",alignItems:"center",gap:7,fontSize:12,color:"#59657b",marginLeft:"auto"}}>Sort by
+            <select aria-label="Sort jobs" value={sortOrder} onChange={e=>setSortOrder(e.target.value)} style={{...filterSelect,minWidth:145}}>
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="relevance" disabled={!query.trim()}>Keyword relevance</option><option value="company">Company A–Z</option><option value="title">Job title A–Z</option>
+            </select>
+          </label>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:14}}>
+          <p style={muted}>{filtered.length.toLocaleString()} matching listings · {jobs.length.toLocaleString()} total</p>
+          <button style={buttonSecondary} onClick={()=>{setQuery("");setCompanyFilter("");setWorkModeFilter("");setExperienceFilter("");setLocationFilter("");setSponsorshipFilter("");setCategoryFilter("");setSourceFilter("");setDateFilter("any");setDateFrom("");setDateTo("");setSortOrder("newest");}}>Clear all filters</button>
         </div>
       </div>
       {role === "admin" && <section style={{...panel,maxWidth:"none",margin:"0 0 16px",padding:18}}>
