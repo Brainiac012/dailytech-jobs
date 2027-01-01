@@ -142,7 +142,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
           if (active && !membersError) setMembers((allMembers || []) as Profile[]);
           if (active && membersError) setNotice("Couldn't load members: " + membersError.message);
           const [{ data: runData, error: runsError }, { data: sourceData, error: sourceError }] = await Promise.all([
-            supabase.from("job_quality_runs").select("*").order("completed_at", { ascending: false }).limit(30),
+            supabase.from("job_quality_runs").select("*").order("completed_at", { ascending: false }).limit(400),
             supabase.from("job_source_health").select("*").order("checked_at", { ascending: false }).limit(100),
           ]);
           if (active && !runsError) setQualityRuns(runData || []);
