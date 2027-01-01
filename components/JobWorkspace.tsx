@@ -582,7 +582,7 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
                     <div style={statCard}><strong style={statNumber}>{Number(latest.active_jobs_after_sync||0).toLocaleString()}</strong><span style={muted}>Active after cleanup</span></div>
                     <div style={statCard}><strong style={statNumber}>{Number(latest.duplicates_removed||0).toLocaleString()}</strong><span style={muted}>Duplicates removed</span></div>
                     <div style={statCard}><strong style={statNumber}>{Number(latest.invalid_removed||0).toLocaleString()}</strong><span style={muted}>Invalid listings rejected</span></div>
-                    <div style={statCard}><strong style={statNumber}>{(Number(latest.old_removed||0)+Number(JSON.parse(latest.notes||"{}").undated_rows_removed||0)).toLocaleString()}</strong><span style={muted}>Expired / undated removed</span></div>
+                    <div style={statCard}><strong style={statNumber}>{(Number(latest.old_removed||0)+(() => { try { return Number(JSON.parse(latest.notes||"{}").undated_rows_removed||0); } catch { return 0; } })()).toLocaleString()}</strong><span style={muted}>Expired / undated removed</span></div>
                   </div>
                   <p style={{...muted,marginTop:12}}>*Sum of newly inserted database records across today's recorded runs. Latest run completed: {latest.completed_at ? new Date(latest.completed_at).toLocaleString() : "time unavailable"} · Status: {latest.status}.</p>
                   <div style={{display:"flex",gap:10,flexWrap:"wrap",marginTop:10}}>
