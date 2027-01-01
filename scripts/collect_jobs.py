@@ -150,9 +150,12 @@ SOFTWARE_TERMS = re.compile(
     r"platform engineer|mobile engineer|ios engineer|android engineer|"
     r"site reliability|\bsre\b|devops|cloud engineer|infrastructure engineer|"
     r"security engineer|cybersecurity engineer|qa automation|test automation|"
-    r"software test engineer|quality assurance engineer|machine learning|"
-    r"\bai engineer\b|data engineer|database engineer|systems engineer|"
-    r"software architect|engineering manager",
+    r"software test engineer|quality assurance engineer|test engineer|automation engineer|"
+    r"application engineer|application developer|web developer|web application developer|"
+    r"embedded software|firmware engineer|integration engineer|api engineer|"
+    r"machine learning|\bml engineer\b|\bai engineer\b|data engineer|database engineer|"
+    r"systems engineer|software architect|engineering manager|technical lead|"
+    r"cloud developer|mobile developer|ios developer|android developer",
     re.I
 )
 
@@ -169,6 +172,19 @@ SOFTWARE_ROLE_SEARCHES = (
     "machine learning engineer", "ai engineer", "data engineer",
     "database engineer", "systems engineer", "software architect",
     "engineering manager", "devops engineer", "site reliability engineer",
+    "web developer", "web application developer", "application developer",
+    "application engineer", "embedded software engineer", "firmware engineer",
+    "software test engineer", "test automation engineer", "automation engineer",
+    "integration engineer", "API engineer", "cloud developer", "mobile developer",
+    "React engineer", "React developer", "Angular developer", "Vue.js developer",
+    "Next.js developer", "Node.js engineer", "Django developer", "Flask developer",
+    "Spring Boot developer", "C# developer", "C++ engineer", "Rust developer",
+    "Kotlin developer", "Swift developer", "Flutter developer", "React Native engineer",
+    "PostgreSQL developer", "database developer", "AWS engineer", "Azure engineer",
+    "Google Cloud engineer", "Kubernetes engineer", "Terraform engineer",
+    "cybersecurity analyst", "security analyst", "penetration tester",
+    "QA engineer", "quality assurance engineer", "MLOps engineer",
+    "data platform engineer", "NLP engineer", "LLM engineer",
 )
 
 def get_json(url):
@@ -459,7 +475,17 @@ def remote_first_jobs():
     ] + [
         ("query", "software engineer", 0),
         ("query", "frontend engineer", 0),
-        ("query", "backend engineer", 0)
+        ("query", "backend engineer", 0),
+        ("query", "full stack developer", 0),
+        ("query", "Python developer", 0),
+        ("query", "JavaScript developer", 0),
+        ("query", "React developer", 0),
+        ("query", "Node.js developer", 0),
+        ("query", "DevOps engineer", 0),
+        ("query", "cloud engineer", 0),
+        ("query", "data engineer", 0),
+        ("query", "cybersecurity engineer", 0),
+        ("query", "QA automation engineer", 0)
     ]
     results = []
     seen = set()
@@ -647,7 +673,7 @@ def remoteok_jobs():
     """Import verified US software roles from Remote OK's public API."""
     source = "Remote OK"
     try:
-        payload = get_json("https://remoteok.com/api?tags=software,engineering,developer,devops")
+        payload = get_json("https://remoteok.com/api?tags=software,engineering,developer,devops,python,javascript,typescript,react,nodejs,java,go,rust,cloud,security,data,machine-learning")
         if not isinstance(payload, list):
             raise ValueError("Remote OK returned an unexpected response format.")
         results = []
@@ -769,6 +795,17 @@ def jobs_every_hour_jobs():
         ("typescript", "https://jobseveryhour.com/api/v1/skills/typescript.json"),
         ("java", "https://jobseveryhour.com/api/v1/skills/java.json"),
         ("golang", "https://jobseveryhour.com/api/v1/skills/go.json"),
+        ("rust", "https://jobseveryhour.com/api/v1/skills/rust.json"),
+        ("php", "https://jobseveryhour.com/api/v1/skills/php.json"),
+        ("ruby", "https://jobseveryhour.com/api/v1/skills/ruby.json"),
+        ("kotlin", "https://jobseveryhour.com/api/v1/skills/kotlin.json"),
+        ("swift", "https://jobseveryhour.com/api/v1/skills/swift.json"),
+        ("react", "https://jobseveryhour.com/api/v1/skills/react.json"),
+        ("nodejs", "https://jobseveryhour.com/api/v1/skills/nodejs.json"),
+        ("cloud", "https://jobseveryhour.com/api/v1/skills/cloud.json"),
+        ("devops", "https://jobseveryhour.com/api/v1/skills/devops.json"),
+        ("data", "https://jobseveryhour.com/api/v1/skills/data.json"),
+        ("security", "https://jobseveryhour.com/api/v1/skills/security.json"),
     )
     results = []
     seen = set()
