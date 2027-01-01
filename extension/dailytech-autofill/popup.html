@@ -7,26 +7,43 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header><div class="brand-mark">DT</div><div><strong>DailyTech Autofill</strong><small>Your job application assistant</small></div></header>
+  <header><div class="brand-mark">DT</div><div><strong>DailyTech Autofill</strong><small>Resume-powered application assistant</small></div></header>
   <main>
-    <div class="intro"><h1>Your application profile</h1><p>Save your details once, then fill supported application forms with one click.</p></div>
-    <form id="profile-form">
-      <label>Full name<input name="fullName" autocomplete="name" placeholder="e.g. Abdul Mujeeb"></label>
-      <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
-      <label>Phone number<input name="phone" type="tel" autocomplete="tel" placeholder="+1 555 000 0000"></label>
-      <label>Location<input name="location" autocomplete="address-level2" placeholder="City, State, Country"></label>
-      <label>LinkedIn URL<input name="linkedin" type="url" placeholder="https://linkedin.com/in/..."></label>
-      <label>Portfolio / website<input name="website" type="url" placeholder="https://..."></label>
-      <label>Current / most recent job title<input name="jobTitle" placeholder="Software Engineer"></label>
-      <label>Years of experience<input name="experience" placeholder="e.g. 3"></label>
-      <label>Education<input name="education" placeholder="Degree, institution"></label>
-      <label>Skills<input name="skills" placeholder="JavaScript, React, Python"></label>
-      <label>Short professional summary<textarea name="summary" rows="3" placeholder="A brief, accurate summary of your experience"></textarea></label>
-      <button class="secondary" type="submit" id="save-profile">Save profile</button>
-    </form>
-    <button class="primary" id="autofill">Autofill this page</button>
-    <p id="status" role="status" aria-live="polite">Your profile is stored locally in this browser.</p>
-    <footer>DailyTech Jobs · You review every field and submit applications yourself.</footer>
+    <section class="ai-panel">
+      <div class="panel-heading"><div><span class="eyebrow">YOUR AI COPILOT</span><h1>Ask DailyTech AI</h1></div><span class="ai-dot">● Online-ready</span></div>
+      <p class="muted">Upload your resume, paste an application question, and get an answer based on your actual experience.</p>
+      <label class="upload"> <span class="upload-icon">↑</span><span><strong id="resume-name">Upload your resume</strong><small>PDF or TXT · up to 5 MB</small></span><input id="resume-file" type="file" accept=".pdf,.txt,application/pdf,text/plain"></label>
+      <label>Gemini API key<input id="api-key" type="password" autocomplete="off" placeholder="Paste your free Google AI Studio key"></label>
+      <small class="hint">Saved only in this browser. Never paste your key into a public website or share it.</small>
+      <button id="save-ai" class="secondary" type="button">Save AI settings</button>
+      <label>Application question<textarea id="question" rows="3" placeholder="e.g. Why are you interested in this role?"></textarea></label>
+      <button id="generate" class="primary" type="button">✦ Generate answer with AI</button>
+      <label>Suggested answer<textarea id="answer" rows="5" placeholder="Your answer will appear here. Review and edit it before using it." readonly></textarea></label>
+      <div class="answer-actions"><button id="copy-answer" class="secondary" type="button">Copy answer</button><button id="clear-answer" class="ghost" type="button">Clear</button></div>
+      <p id="ai-status" class="status" role="status" aria-live="polite">Add your resume and API key to get started.</p>
+    </section>
+
+    <details class="profile-section">
+      <summary>Autofill profile details</summary>
+      <p class="muted">Optional details for common application fields.</p>
+      <form id="profile-form">
+        <label>Full name<input name="fullName" autocomplete="name" placeholder="Your full name"></label>
+        <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+        <label>Phone number<input name="phone" type="tel" autocomplete="tel" placeholder="+234..."></label>
+        <label>Location<input name="location" autocomplete="address-level2" placeholder="City, Country"></label>
+        <label>LinkedIn URL<input name="linkedin" type="url" placeholder="https://linkedin.com/in/..."></label>
+        <label>Portfolio / website<input name="website" type="url" placeholder="https://..."></label>
+        <label>Current / most recent job title<input name="jobTitle" placeholder="Your job title"></label>
+        <label>Years of experience<input name="experience" placeholder="e.g. 2"></label>
+        <label>Education<input name="education" placeholder="Degree, institution"></label>
+        <label>Skills<input name="skills" placeholder="Relevant skills"></label>
+        <label>Professional summary<textarea name="summary" rows="3" placeholder="A short, accurate summary"></textarea></label>
+        <button class="secondary" type="submit">Save profile</button>
+      </form>
+      <button class="primary" id="autofill" type="button">Autofill this page</button>
+      <p id="profile-status" class="status" role="status">Profile details stay on this device.</p>
+    </details>
+    <footer>DailyTech Jobs · AI answers are drafts. Check accuracy and submit applications yourself.</footer>
   </main>
   <script src="popup.js"></script>
 </body>
