@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DailyTech Autofill</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><div class="brand-mark">DT</div><div><strong>DailyTech Autofill</strong><small>Your job application assistant</small></div></header>
+  <main>
+    <div class="intro"><h1>Your application profile</h1><p>Save your details once, then fill supported application forms with one click.</p></div>
+    <form id="profile-form">
+      <label>Full name<input name="fullName" autocomplete="name" placeholder="e.g. Abdul Mujeeb"></label>
+      <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+      <label>Phone number<input name="phone" type="tel" autocomplete="tel" placeholder="+1 555 000 0000"></label>
+      <label>Location<input name="location" autocomplete="address-level2" placeholder="City, State, Country"></label>
+      <label>LinkedIn URL<input name="linkedin" type="url" placeholder="https://linkedin.com/in/..."></label>
+      <label>Portfolio / website<input name="website" type="url" placeholder="https://..."></label>
+      <label>Current / most recent job title<input name="jobTitle" placeholder="Software Engineer"></label>
+      <label>Years of experience<input name="experience" placeholder="e.g. 3"></label>
+      <label>Education<input name="education" placeholder="Degree, institution"></label>
+      <label>Skills<input name="skills" placeholder="JavaScript, React, Python"></label>
+      <label>Short professional summary<textarea name="summary" rows="3" placeholder="A brief, accurate summary of your experience"></textarea></label>
+      <button class="secondary" type="submit" id="save-profile">Save profile</button>
+    </form>
+    <button class="primary" id="autofill">Autofill this page</button>
+    <p id="status" role="status" aria-live="polite">Your profile is stored locally in this browser.</p>
+    <footer>DailyTech Jobs · You review every field and submit applications yourself.</footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
