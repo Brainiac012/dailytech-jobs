@@ -1742,7 +1742,7 @@ def write_job_quality_metrics(jobs, existing_rows, raw_collected, old_rows_befor
         "run_number": int(run_number) if run_number and run_number.isdigit() else None,
     })
     try:
-        source_rows = []
+        source_rows_by_key = {}
         for item in BOARD_REPORT:
             source_status = item.get("status")
             health_status = "error" if source_status == "failed" else (
@@ -1750,8 +1750,9 @@ def write_job_quality_metrics(jobs, existing_rows, raw_collected, old_rows_befor
                     "empty" if int(item.get("jobs") or 0) == 0 else "healthy"
                 )
             )
-            source_rows.append({
-                "source_key": f"{item.get('source', 'unknown')}:{item.get('board', 'default')}",
+            source_key = f"{item.get('source', 'unknown')}:{item.get('board', 'default')}"
+            source_rows_by_key[source_key] = {
+                "source_key": source_key,
                 "source_name": str(item.get("source") or "Unknown"),
                 "company_name": str(item.get("board") or "Public feed"),
                 "status": health_status,
@@ -1759,7 +1760,8 @@ def write_job_quality_metrics(jobs, existing_rows, raw_collected, old_rows_befor
                 "jobs_found": int(item.get("jobs") or 0),
                 "error_message": str(item.get("error"))[:1000] if item.get("error") else None,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
-            })
+            }
+        source_rows = list(source_rows_by_key.values())
         for start in range(0, len(source_rows), 200):
             body = json.dumps(source_rows[start:start + 200]).encode("utf-8")
             request = urllib.request.Request(
