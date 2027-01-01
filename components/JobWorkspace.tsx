@@ -395,6 +395,31 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
     };
   }, [jobs]);
 
+  const recommendedJobs = useMemo(() => {
+    const activeAlerts = alerts.filter(alert => alert.is_active);
+    const scored = jobs.map(job => {
+      const searchable = [job.job_title, job.company_name, job.job_description, job.location_country, job.work_mode]
+        .join(" ").toLowerCase();
+      let score = 0;
+      for (const alert of activeAlerts) {
+        const terms = (alert.keywords || "").split(/[,;\\n]+/).map(term => term.trim().toLowerCase()).filter(term => term.length > 1);
+        const keywordMatches = terms.filter(term => searchable.includes(term));
+        score += keywordMatches.length * 3;
+        if (alert.location && (job.location_country || "").toLowerCase().includes(alert.location.toLowerCase())) score += 2;
+        if (alert.work_mode && (job.work_mode || "").toLowerCase().includes(alert.work_mode.toLowerCase())) score += 2;
+      }
+      const posted = job.posted_at ? new Date(job.posted_at).getTime() : 0;
+      const recencyBonus = posted > 0 ? Math.max(0, 2 - (Date.now() - posted) / (7 * 24 * 60 * 60 * 1000)) : 0;
+      return { job, score, posted, rank: score + recencyBonus };
+    }).filter(item => !savedJobUrls.includes(item.job.application_url));
+    const hasInterests = activeAlerts.some(alert => (alert.keywords || "").trim() || alert.location || alert.work_mode);
+    return scored
+      .filter(item => !hasInterests || item.score > 0)
+      .sort((a, b) => b.rank - a.rank || b.posted - a.posted)
+      .slice(0, 4)
+      .map(item => item.job);
+  }, [jobs, alerts, savedJobUrls]);
+
   async function toggleSavedJob(applicationUrl: string) {
     if (savingUrl) return;
     setSavingUrl(applicationUrl);
@@ -553,7 +578,27 @@ export default function JobWorkspace({ initialSection = "dashboard" }: { initial
             <div style={{...statCard,borderTop:"3px solid #16a078"}}><strong style={statNumber}>{savedJobUrls.length.toLocaleString()}</strong><span style={muted}>Saved jobs</span></div>
             <div style={{...statCard,borderTop:"3px solid #8b5cf6"}}><strong style={statNumber}>{jobAnalytics.companies.toLocaleString()}</strong><span style={muted}>Hiring companies</span></div>
             <div style={{...statCard,borderTop:"3px solid #e69a32"}}><strong style={statNumber}>{jobAnalytics.todayCount.toLocaleString()}</strong><span style={muted}>New or updated today</span></div>
+            <div style={{...statCard,borderTop:"3px solid #0f9f91"}}><strong style={statNumber}>{alerts.filter(alert=>alert.is_active).length.toLocaleString()}</strong><span style={muted}>Active job alerts</span></div>
           </div>
+          <section style={{...panel,maxWidth:"none",margin:"20px 0 0"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginBottom:8}}>
+              <div><div style={eyebrow}>MATCHED TO YOUR INTERESTS</div><h3 style={{margin:"5px 0 0",fontSize:18}}>Recommended for you</h3></div>
+              <button style={buttonSecondary} onClick={()=>router.push("/alerts")}>{alerts.some(alert=>alert.is_active) ? "Manage interests" : "Set job preferences"}</button>
+            </div>
+            <p style={{...muted,margin:"4px 0 12px"}}>{alerts.some(alert=>alert.is_active) ? "Ranked using your active job-alert keywords, location and work-mode preferences." : "Create a job alert to personalize recommendations. Until then, we show the latest opportunities."}</p>
+            {recommendedJobs.length===0 ? <div style={{padding:"18px 0",color:"#77839a",fontSize:13}}>No matching recommendations right now. Try broadening your job-alert keywords or explore all available jobs.</div> : recommendedJobs.map(job=><div key={job.application_url} style={{...memberRow,padding:"12px 0"}}>
+              <div style={{minWidth:0,flex:1}}>
+                <strong style={{fontSize:13,color:"#14213d"}}>{job.job_title}</strong>
+                <div style={muted}>{job.company_name} · {job.location_country || "United States"} · {job.work_mode || "Work mode not specified"}</div>
+              </div>
+              <div style={{display:"flex",gap:7,alignItems:"center",flexWrap:"wrap"}}>
+                <span style={{fontSize:10,color:"#77839a"}}>{formatJobDate(job.posted_at,job.source_name)}</span>
+                <button style={buttonSecondary} onClick={()=>setSelectedJobForDetails(job)}>Details</button>
+                <a href={job.application_url} target="_blank" rel="noreferrer" style={compactApplyLink}>Apply ↗</a>
+              </div>
+            </div>)}
+            <div style={{marginTop:12}}><button style={button} onClick={()=>router.push("/jobs")}>Browse all jobs ↗</button></div>
+          </section>
           <div style={{display:"grid",gridTemplateColumns:"minmax(0,1.5fr) minmax(240px,1fr)",gap:18,marginTop:22}}>
             <section style={{...panel,maxWidth:"none",margin:0}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,marginBottom:12}}><div><div style={eyebrow}>FRESH OPPORTUNITIES</div><h3 style={{margin:"5px 0 0",fontSize:18}}>Latest jobs</h3></div><button style={buttonSecondary} onClick={()=>router.push("/jobs")}>View all</button></div>
