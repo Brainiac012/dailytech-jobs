@@ -47,10 +47,24 @@ document.getElementById("resume-file").addEventListener("change", async (event) 
   }
 });
 
-document.getElementById("save-ai").addEventListener("click", async () => {
+const saveAiButton = document.getElementById("save-ai");
+saveAiButton.addEventListener("click", async (event) => {
+  event.preventDefault();
+  event.stopPropagation();
   const key = document.getElementById("api-key").value.trim();
-  await chrome.storage.local.set({ dailytechApiKey:key });
-  status(aiStatus, key ? "AI settings saved in this browser." : "API key cleared. Add one to use AI.");
+  saveAiButton.disabled = true;
+  saveAiButton.textContent = "Saving…";
+  try {
+    await chrome.storage.local.set({ dailytechApiKey: key });
+    const check = await chrome.storage.local.get("dailytechApiKey");
+    if ((check.dailytechApiKey || "") !== key) throw new Error("Chrome did not confirm the saved setting.");
+    status(aiStatus, key ? "AI settings saved in this browser." : "API key cleared. Add one to use AI.");
+  } catch (error) {
+    status(aiStatus, error?.message || "Could not save settings. Reload the extension and try again.", true);
+  } finally {
+    saveAiButton.disabled = false;
+    saveAiButton.textContent = "Save AI settings";
+  }
 });
 
 document.getElementById("generate").addEventListener("click", async () => {
