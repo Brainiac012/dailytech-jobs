@@ -78,22 +78,58 @@ document.getElementById("generate").addEventListener("click", async () => {
   status(aiStatus, "DailyTech AI is reading your resume and preparing a grounded draft.");
   try {
     const base64 = resumeData.dataUrl.split(",")[1];
-    const prompt = "You are DailyTech Autofill, a careful job-application assistant. Answer the employer question using ONLY facts supported by the candidate's resume. Do not invent employers, dates, degrees, skills, achievements, metrics, certifications, or experience. If the resume does not contain enough information, say what is missing and ask the candidate to add it; do not guess. Write in first person, natural professional language, concise and specific. Return only the suggested answer, without quotation marks or commentary.\n\nEmployer question:\n" + question;
+    const prompt = "You are DailyTech Autofill, a careful job-application assistant. Answer the employer question using ONLY facts supported by the candidate's resume. Do not invent employers, dates, degrees, skills, achievements, metrics, certifications, or experience. If the resume does not contain enough information, say what is missing and ask the candidate to add it; do not guess. Write in first person, natural professional language, concise and specific. Return only the suggested answer, without quotation marks or commentary.\\n\\nEmployer question:\\n" + question;
     const parts = [{text:prompt}];
     if (resumeData.mimeType === "application/pdf") {
       parts.unshift({inline_data:{mime_type:"application/pdf",data:base64}});
     } else {
-      const resumeText = atob(base64);
-      parts.unshift({text:"Candidate resume:\n" + resumeText});
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      const resumeText = new TextDecoder("utf-8").decode(bytes);
+      parts.unshift({text:"Candidate resume:\\n" + resumeText});
     }
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=" + encodeURIComponent(key), {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({contents:[{parts}],generationConfig:{temperature:0.35,maxOutputTokens:700}})
-    });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error?.message || "Gemini request failed (" + response.status + ").");
-    const answer = (payload.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
-    if (!answer) throw new Error("The AI returned no answer. Try again or shorten the question.");
+
+    const models = ["gemini-3.8-flash","gemini-helium"];
+    let answer = "";
+    let lastError = null;
+    for (const model of models) {
+      let modelSucceeded = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+            method:"POST",
+            headers:{"Content-Type":"application/json","x-goog-api-key":key},
+            body:JSON.stringify({contents:[{parts}],generationConfig:{temperature:0.35,maxOutputTokens:700}})
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const message = payload.error?.message || "Gemini request failed (" + response.status + ").";
+            const error = new Error(message);
+            error.status = response.status;
+            throw error;
+          }
+          answer = (payload.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\\n").trim();
+          if (!answer) throw new Error("The AI returned no answer. Try again or shorten the question.");
+          modelSucceeded = true;
+          break;
+        } catch (error) {
+          lastError = error;
+          const retryable = error.status === 503 || error.status === 500 || error.status === 502 || error.status === 504;
+          if (!retryable) throw error;
+          if (attempt === 0) {
+            status(aiStatus, model + " is busy. Retrying once…");
+            await new Promise(resolve => setTimeout(resolve, 1200));
+          }
+        }
+      }
+      if (modelSucceeded) break;
+      status(aiStatus, model + " is busy. Trying the other available model…");
+    }
+    if (!answer) {
+      if (lastError?.status === 503 || lastError?.status === 500 || lastError?.status === 502 || lastError?.status === 504) {
+        throw new Error("Both available Gemini models are temporarily busy. Your resume and settings are safe. Please wait a minute and try again.");
+      }
+      throw lastError || new Error("Gemini could not generate an answer. Please try again.");
+    }
     document.getElementById("answer").value = answer;
     status(aiStatus, "Draft ready. Check every detail against your real experience before using it.");
   } catch (error) {
